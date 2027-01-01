@@ -30,5 +30,11 @@ jobs:
         run: python -m pip install -e ".[eval,test]"
       - name: Verify CPU build
         run: python -c "import torch; assert torch.version.cuda is None; print(torch.__version__)"
+      - name: Build native lookup
+        run: |
+          cmake -S native -B .cache/native-lookup -DCMAKE_BUILD_TYPE=Release
+          cmake --build .cache/native-lookup --parallel 2
       - name: Run offline tests
+        env:
+          TENSORFORGE_NATIVE_LOOKUP: ${{ github.workspace }}/.cache/native-lookup/libtensorforge_native_lookup.so
         run: python -m pytest -q -k "not test_cuda_optional"
