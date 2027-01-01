@@ -17,7 +17,9 @@ def fake_int4(tensor: torch.Tensor, group_size: int) -> torch.Tensor:
     if not tensor.is_floating_point():
         raise TypeError("fake INT4 requires floating-point factors")
     decoded = pack_int4(tensor.detach(), group_size).dequantize(tensor.dtype)
-    return tensor + (decoded - tensor).detach()
+    # Algebraically the usual STE x + (Q(x)-x).detach(). This ordering keeps
+    # the forward values identical to the decoder even under FP rounding.
+    return decoded + (tensor - tensor.detach())
 
 
 def _parameter(matrix: PackedInt4 | torch.Tensor) -> nn.Parameter:

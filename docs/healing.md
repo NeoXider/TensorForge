@@ -21,7 +21,8 @@ y_hat  = hidden @ Q(A_i).T
 `Q` calls the actual symmetric groupwise INT4 packer and decoder, including
 FP16 scale rounding, row padding and the signed integer range `[-7, 7]`.
 An identity straight-through estimator gives gradients to the FP32 master
-factors via `x + (Q(x) - x).detach()`. This is a differentiable approximation
+factors via `Q(x).detach() + (x - x.detach())`, algebraically equivalent to
+`x + (Q(x) - x).detach()` with exact decoded values in forward. This is a differentiable approximation
 to optimizing discrete codes; it does not differentiate the rounding or scale
 selection rules. Each export repacks the current master factors into the
 ordinary `SharedBasis` representation. Rank, group size, expert count and

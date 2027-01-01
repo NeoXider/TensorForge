@@ -11,7 +11,7 @@ def test_fake_int4_matches_real_codec_and_uses_identity_gradient():
     raw = torch.tensor([[0.0, 0.0, 0.0, 0.33, -0.02], [1.01, -0.03, -0.9, 0.0, 1e-8]], requires_grad=True)
     fake = fake_int4(raw, 3)
     actual = pack_int4(raw, 3).dequantize()
-    torch.testing.assert_close(fake, actual, rtol=0, atol=1e-7)
+    torch.testing.assert_close(fake, actual, rtol=0, atol=0)
     gradient = torch.arange(raw.numel(), dtype=raw.dtype).reshape_as(raw)
     (fake * gradient).sum().backward()
     torch.testing.assert_close(raw.grad, gradient, rtol=0, atol=0)

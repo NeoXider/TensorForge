@@ -1,0 +1,577 @@
+{
+  "schema": 1,
+  "scope": "exploratory CPU train-to-validation recovery, no test split",
+  "model": {
+    "id": "FlameF0X/TinyMoE-100m-2x8-retrained",
+    "revision": "0c1d097c964b949bc0092fa8e99c88c325421167"
+  },
+  "dataset": {
+    "id": "Salesforce/wikitext",
+    "revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+    "config": "wikitext-2-raw-v1",
+    "artifacts": {
+      "train": "e83889baabc497075506f91975be5fac0d45c5290b6b20582c8cd1e853d0c9f7",
+      "validation": "204929b7ff9d6184953f867dedb860e40aa69c078fc1e54b3baaa8fb28511c4c"
+    }
+  },
+  "data": {
+    "calibration": {
+      "split": "train",
+      "window_indices": [
+        0,
+        1,
+        8,
+        9,
+        16,
+        17,
+        24,
+        25,
+        32,
+        33,
+        40,
+        41,
+        48,
+        49,
+        56,
+        57
+      ],
+      "input_tokens": 2048,
+      "window_ids_sha256": "b0f2fbfead1e4837a1925109440156effa8b9c439a7d74c8ead23a8c91be900d"
+    },
+    "distillation": {
+      "split": "train",
+      "window_indices": [
+        2,
+        18,
+        34,
+        50
+      ],
+      "input_tokens": 128,
+      "window_ids_sha256": "70796eebb4df58eb54c9a07bf0f83c03998d25c4347764aba07c76fc6bd03412"
+    },
+    "evaluation": {
+      "split": "validation",
+      "window_indices": [
+        0,
+        4,
+        8,
+        12
+      ],
+      "input_tokens": 516,
+      "window_ids_sha256": "139d1743a02f287cdcace6d36f08318ffee9325bf0815f5295dcd39aa6f83cb1"
+    }
+  },
+  "settings": {
+    "rank": 128,
+    "qr_ridge": 0.01,
+    "calibration_reservoir_cap": 192,
+    "group_size": 4,
+    "quant_group_size": 64,
+    "steps": 12,
+    "learning_rate": 0.0004,
+    "optimizer": "Adam",
+    "objective": "teacher KL over shifted next-token logits; train-only round-robin windows",
+    "warmup": 1,
+    "repeats": 3,
+    "seed": 1701
+  },
+  "environment": {
+    "device": "cpu",
+    "torch": "2.14.1+cpu",
+    "threads": 2,
+    "free_ram_at_start_bytes": 17308778496
+  },
+  "model_byte_accounting": {
+    "expert_param_bytes": 283115520,
+    "nonexpert_param_bytes": 116153856,
+    "full_param_bytes": 399269376,
+    "note": "named_parameters(remove_duplicate=True): tied embed/lm_head counted once; experts are the only replaced params"
+  },
+  "configs": {
+    "fp32": {
+      "quality_vs_fp32_teacher": {
+        "nll": 5.156101584434509,
+        "top1_teacher_agreement": 1.0,
+        "kl_teacher_mean": 0.0,
+        "n_tokens": 512,
+        "perplexity": 173.4868119070103
+      },
+      "expert_payload_bytes": 283115520,
+      "expert_serialized_bytes": null,
+      "full_model_payload_bytes": 399269376,
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.06818750000093132,
+          "times_s": [
+            0.06818750000093132,
+            0.06920539998100139,
+            0.06476889998884872
+          ],
+          "tokens": 32,
+          "tokens_per_s": 469.29422547480016
+        },
+        "decode_4steps": {
+          "median_s": 0.07886179999331944,
+          "times_s": [
+            0.1087149000086356,
+            0.07886179999331944,
+            0.060762599983718246
+          ],
+          "tokens_per_s": 50.72164216818344,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "combined_rss_bytes": 1201729536
+    },
+    "int4_group64": {
+      "quality_vs_fp32_teacher": {
+        "nll": 5.170554280281067,
+        "top1_teacher_agreement": 0.896484375,
+        "kl_teacher_mean": 0.024347327882423997,
+        "n_tokens": 512,
+        "perplexity": 176.0123706374846
+      },
+      "expert_payload_bytes": 37601280,
+      "expert_serialized_bytes": 37643520,
+      "full_model_payload_bytes": 153755136,
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.21339290001196787,
+          "times_s": [
+            0.22654689999762923,
+            0.21339290001196787,
+            0.17225709999911487
+          ],
+          "tokens": 32,
+          "tokens_per_s": 149.95812887029194
+        },
+        "decode_4steps": {
+          "median_s": 0.23884459998225793,
+          "times_s": [
+            0.23884459998225793,
+            0.22480080000241287,
+            0.28493059999891557
+          ],
+          "tokens_per_s": 16.74729091759718,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "combined_rss_bytes": 1260728320
+    },
+    "qr_rank128_before": {
+      "quality_vs_fp32_teacher": {
+        "nll": 6.339402556419373,
+        "top1_teacher_agreement": 0.40625,
+        "kl_teacher_mean": 1.389559268951416,
+        "n_tokens": 512,
+        "perplexity": 566.4577836995023
+      },
+      "expert_payload_bytes": 12011520,
+      "expert_serialized_bytes": 12045920,
+      "full_model_payload_bytes": 128165376,
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.16279140001279302,
+          "times_s": [
+            0.16279140001279302,
+            0.1329537999990862,
+            0.17170100001385435
+          ],
+          "tokens": 32,
+          "tokens_per_s": 196.57058049433365
+        },
+        "decode_4steps": {
+          "median_s": 0.15890020001097582,
+          "times_s": [
+            0.15666829998372123,
+            0.17018519999692217,
+            0.15890020001097582
+          ],
+          "tokens_per_s": 25.173033134783374,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "combined_rss_bytes": 1230528512
+    },
+    "qr_rank128_healed_export": {
+      "quality_vs_fp32_teacher": {
+        "nll": 6.335559964179993,
+        "top1_teacher_agreement": 0.3984375,
+        "kl_teacher_mean": 1.3264224231243134,
+        "n_tokens": 512,
+        "perplexity": 564.2852940849489
+      },
+      "expert_payload_bytes": 12011520,
+      "expert_serialized_bytes": 12045920,
+      "full_model_payload_bytes": 128165376,
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.11853269999846816,
+          "times_s": [
+            0.18891079997410998,
+            0.1075295000046026,
+            0.11853269999846816
+          ],
+          "tokens": 32,
+          "tokens_per_s": 269.96769668128326
+        },
+        "decode_4steps": {
+          "median_s": 0.15180799999507144,
+          "times_s": [
+            0.15180799999507144,
+            0.14631119999103248,
+            0.20613530001719482
+          ],
+          "tokens_per_s": 26.349072513502996,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "combined_rss_bytes": 1270116352
+    }
+  },
+  "failures": [],
+  "limitations": [
+    "Validation windows were used in earlier exploratory research; this is not a fresh final test.",
+    "Only expert factors are compacted; nonexpert tensors remain original FP32.",
+    "Training uses only fixed official train windows, with distinct calibration and distillation windows.",
+    "RSS includes teacher logits, retained original weights, and temporary training storage; not compact deployment memory.",
+    "Packed CPU timings use the same reference prefill and cache decode protocol as the WikiText baseline."
+  ],
+  "calibration": {
+    "sample_cap_per_expert": 192,
+    "experts": 80,
+    "covered_experts": 80,
+    "rare_lt8_samples": 2,
+    "clipped_experts": 68,
+    "routed_total": 40960,
+    "retained_total": 14252,
+    "samples_per_expert": {
+      "min": 1,
+      "median": 192.0,
+      "max": 192
+    },
+    "capture_payload_bytes": 65730224,
+    "layers": [
+      {
+        "routed_rows": [
+          1128,
+          56,
+          1,
+          185,
+          94,
+          584,
+          1,
+          2047
+        ],
+        "retained_rows": [
+          192,
+          56,
+          1,
+          185,
+          94,
+          192,
+          1,
+          192
+        ],
+        "missing_experts": [],
+        "bytes": 4210756
+      },
+      {
+        "routed_rows": [
+          177,
+          285,
+          1825,
+          287,
+          308,
+          692,
+          250,
+          272
+        ],
+        "retained_rows": [
+          177,
+          192,
+          192,
+          192,
+          192,
+          192,
+          192,
+          192
+        ],
+        "missing_experts": [],
+        "bytes": 7014852
+      },
+      {
+        "routed_rows": [
+          394,
+          441,
+          668,
+          327,
+          907,
+          642,
+          479,
+          238
+        ],
+        "retained_rows": [
+          192,
+          192,
+          192,
+          192,
+          192,
+          192,
+          192,
+          192
+        ],
+        "missing_experts": [],
+        "bytes": 7084032
+      },
+      {
+        "routed_rows": [
+          547,
+          401,
+          397,
+          370,
+          274,
+          530,
+          783,
+          794
+        ],
+        "retained_rows": [
+          192,
+          192,
+          192,
+          192,
+          192,
+          192,
+          192,
+          192
+        ],
+        "missing_experts": [],
+        "bytes": 7084032
+      },
+      {
+        "routed_rows": [
+          385,
+          275,
+          331,
+          874,
+          465,
+          288,
+          1242,
+          236
+        ],
+        "retained_rows": [
+          192,
+          192,
+          192,
+          192,
+          192,
+          192,
+          192,
+          192
+        ],
+        "missing_experts": [],
+        "bytes": 7084032
+      },
+      {
+        "routed_rows": [
+          287,
+          264,
+          693,
+          1112,
+          467,
+          316,
+          301,
+          656
+        ],
+        "retained_rows": [
+          192,
+          192,
+          192,
+          192,
+          192,
+          192,
+          192,
+          192
+        ],
+        "missing_experts": [],
+        "bytes": 7084032
+      },
+      {
+        "routed_rows": [
+          1048,
+          210,
+          273,
+          169,
+          959,
+          932,
+          291,
+          214
+        ],
+        "retained_rows": [
+          192,
+          192,
+          192,
+          169,
+          192,
+          192,
+          192,
+          192
+        ],
+        "missing_experts": [],
+        "bytes": 6977956
+      },
+      {
+        "routed_rows": [
+          497,
+          1015,
+          176,
+          362,
+          910,
+          288,
+          349,
+          499
+        ],
+        "retained_rows": [
+          192,
+          192,
+          176,
+          192,
+          192,
+          192,
+          192,
+          192
+        ],
+        "missing_experts": [],
+        "bytes": 7010240
+      },
+      {
+        "routed_rows": [
+          771,
+          583,
+          50,
+          1203,
+          338,
+          182,
+          693,
+          276
+        ],
+        "retained_rows": [
+          192,
+          192,
+          50,
+          192,
+          192,
+          182,
+          192,
+          192
+        ],
+        "missing_experts": [],
+        "bytes": 6383008
+      },
+      {
+        "routed_rows": [
+          370,
+          1886,
+          422,
+          87,
+          349,
+          298,
+          666,
+          18
+        ],
+        "retained_rows": [
+          192,
+          192,
+          192,
+          87,
+          192,
+          192,
+          192,
+          18
+        ],
+        "missing_experts": [],
+        "bytes": 5797284
+      }
+    ]
+  },
+  "prefit_seconds": 8.126901799987536,
+  "training": {
+    "mean_train_kl_before": 1.5861214697360992,
+    "mean_train_kl_after": 0.8080422133207321,
+    "step_trace": [
+      {
+        "step": 1,
+        "train_window": 0,
+        "kl_before_update": 2.1205899715423584
+      },
+      {
+        "step": 2,
+        "train_window": 1,
+        "kl_before_update": 1.567644715309143
+      },
+      {
+        "step": 3,
+        "train_window": 2,
+        "kl_before_update": 1.4921380281448364
+      },
+      {
+        "step": 4,
+        "train_window": 3,
+        "kl_before_update": 1.1461071968078613
+      },
+      {
+        "step": 5,
+        "train_window": 0,
+        "kl_before_update": 1.7577061653137207
+      },
+      {
+        "step": 6,
+        "train_window": 1,
+        "kl_before_update": 1.323523998260498
+      },
+      {
+        "step": 7,
+        "train_window": 2,
+        "kl_before_update": 1.330078363418579
+      },
+      {
+        "step": 8,
+        "train_window": 3,
+        "kl_before_update": 1.008148193359375
+      },
+      {
+        "step": 9,
+        "train_window": 0,
+        "kl_before_update": 1.5312716960906982
+      },
+      {
+        "step": 10,
+        "train_window": 1,
+        "kl_before_update": 1.0080204010009766
+      },
+      {
+        "step": 11,
+        "train_window": 2,
+        "kl_before_update": 1.0564378499984741
+      },
+      {
+        "step": 12,
+        "train_window": 3,
+        "kl_before_update": 0.754023015499115
+      }
+    ],
+    "update_seconds": 7.7105306000157725,
+    "sampled_max_training_rss_bytes": 1700257792,
+    "trainable_parameter_count": 22609920,
+    "trainable_parameter_bytes": 90439680,
+    "trainable_tensor_count": 200,
+    "tensors_receiving_gradients": 194
+  },
+  "export_equivalence": {
+    "validation_window_index": 0,
+    "input_tokens": 129,
+    "max_abs_logit_difference": 0.0,
+    "tolerance": 0.0001
+  },
+  "same_expert_payload_bytes": true
+}

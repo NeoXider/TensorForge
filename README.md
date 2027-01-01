@@ -70,7 +70,7 @@ With 8192 train calibration tokens and 2048 validation targets, the preselected 
 ## Experiment tools
 
 - [Granite 1.3B transfer slice](results/benchmark_granite_slice_cpu.json): all 32 expert down projections and router, raw BF16 33.62 MB, INT4 8.98 MB (relative SSE 0.0124), shared rank128 2.57 MB (SSE 0.5948). This verifies another architecture's tensor codec, without full-model quality evidence.
-- [QAT healing](docs/healing.md): trainable FP32 factors with actual INT4 forward/export; synthetic held-out improvement only so far.
+- [QAT healing](docs/healing.md): fixed 12-step teacher-KL recovery on train-only windows reduced training KL by 49.1%, but held-out validation PPL barely changed (566.46 to 564.29, INT4 176.01) at identical 12.01 MB expert payload. Real exported logits matched fake-quantized logits exactly. [Raw exploratory report](results/benchmark_healing_cpu.json).
 
 - [Tensor-train baseline](docs/tensor-train.md): a real TinyMoE expert-bank slice shrank from 9.45 MB to 0.091 MB with rank16 INT4 cores, but relative weight SSE was 0.914. Rank32 INT4 reached SSE 0.721 at 0.309 MB, worse than shared rank128 at a similar payload. [Raw TT results](results/benchmark_tt_slice_cpu.json).
 
