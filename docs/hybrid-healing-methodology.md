@@ -1,0 +1,205 @@
+# Fixed-byte hybrid QAT recovery
+
+## Research objective
+
+Recover prediction quality of a very low-rate VQ16 plus rank-128 hybrid without
+changing the stored vector assignments, shared rank, expert count or deployment
+size. The initial representation may be the ordinary calibrated hybrid, its
+Hessian-feedback initialization or feedback followed by one fixed alternating
+round. The initial choice is made before this experiment's new validation data
+are evaluated, using the earlier comparison in
+[Feedback methodology](feedback-methodology.md).
+
+The prepared run uses `--initial ordinary`, which performed best among the
+previously measured VQ16 configurations on the preceding validation span. The
+CLI also offers the predeclared `feedback-r0` (default) and `feedback-r1`
+initializations for controlled follow-up experiments. A different choice needs
+its own result path and must be fixed before running.
+
+## Trainable representation
+
+Every hybrid expert weight has the same existing form `W ≈ Q + C B`. `Q` is a
+full-shape VQ16 bank with a shared FP16 K256 codebook, one uint8 index per block
+and an FP16 scale per 64 input values. `B` is a rank-128 shared input-side basis
+per group of four experts, and `C` is the expert's coefficient matrix. Both
+factors are stored in groupwise INT4. All expert IDs and existing router
+semantics are retained.
+
+For QAT, the code indices are copied into fixed uint8 buffers. Codeword zero is
+preserved. The remaining FP16 dictionary entries are represented by trainable
+FP32 masters, and each scale has a trainable bounded FP32 log-scale delta
+around its initial FP16 bits. Each shared factor has a trainable FP32 master.
+The forward path uses straight-through fake FP16 and fake INT4 rounding, so
+optimization takes place using the values that the eventual packed export can
+represent. Adam updates only these parameter groups:
+
+| Group | Learning rate |
+|---|---:|
+| Dictionary centroid masters | 0.001 |
+| Log-scale delta masters | 0.001 |
+| Shared basis and expert coefficient masters | 0.0001 |
+
+The optimizer must exactly cover the registered FP32 hybrid masters, with
+no duplicate parameters. Every update checks finite loss, gradients and
+masters, and rejects gradients on frozen model parameters. The report records
+parameter count, tensor count and parameter bytes per optimizer group, as well
+as the number of tensors that actually receive gradients. Router, attention,
+nonexpert weight tables and original expert parameters remain frozen. No
+optimizer state or FP32 master parameter is added to the deployed archive.
+
+## Fixed whole-weight policy
+
+Original FP32 and identity adapter are the pre-compression controls. All
+compressed variants use the exact same installed packed INT4 nonexpert
+backbone. The prior full-weight policy quantizes eligible external linears and
+embedding/output head weights, preserving actual tied storage, original
+routers, norms, biases and small raw tensors. The original FP32 model supplies
+both train teacher logits and validation teacher logits before any replacement.
+Hybrid calibration uses activation reservoirs captured on the packed
+nonexpert transformer backbone, without the output head.
+
+The benchmark scores five fixed configurations: original FP32, custom
+identity, full INT4, the selected ordinary packed VQ16 hybrid initialization,
+and the final ordinary packed hybrid export after 128 QAT updates. Both
+hybrids are evaluated with the ordinary packed reference operations, including
+the unchanged nonexpert encoding. Tensor storage accounting independently
+counts actual distinct buffers, and real temporary safetensors files measure
+serialized bytes. The exact expert and whole-model resident and serialized
+weight bytes must agree between the initial and final hybrid. The benchmark
+also checks the packed nonexpert object identities and content SHA-256 before
+and after each inference measurement, and checks the same content digest and
+object identities while the QAT masters are installed.
+
+## Data, training and held-out evaluation
+
+Use the existing pinned TinyMoE checkpoint and verified official WikiText-2
+raw train and validation files. The same authenticated 8,192 train input
+tokens (eight partitions of 1,024 tokens) provide the initial calibration
+reservoirs with at most 768 paired activation samples per expert and seed 1701.
+The next 512 tokens of each train partition provide 16 distinct 32-token update
+windows, at offsets from 1,024 to 1,504 inclusive in steps of 32. The windows
+cover positions 1,024–1,535, disjoint from calibration positions 0–1,023.
+Interleave the eight partitions per update offset, giving 128 optimizer updates
+and 4,096 train input tokens. This is the same authenticated update schedule as
+the earlier rank-only recovery experiment. All train targets are fixed shifted
+next-token teacher logits. The fixed loss is mean teacher-to-student KL over
+those shifted positions.
+
+Record the mean train probe KL on the first eight update windows before and
+after the complete schedule. These probes are in-sample, and the per-step loss
+trace and probe measurements do not select a checkpoint. Only the completed
+128-step export is evaluated on held-out validation. During training, progress
+reports include only fixed train losses, updated step count, timing and
+sampled memory. No validation metrics are used by the optimizer.
+
+For new exploratory validation use four row partitions with windows at offsets
+1,798 and 1,926, following the prior feedback study that ended at offset 1,797.
+Each validation input window has 129 tokens, supplying 128 distinct prediction
+targets and one preceding context token. Adjacent windows overlap by that
+context token only. Score a total of 1,024 new targets. The report stores the
+model and dataset revisions, pinned train/validation artifact hashes,
+partition/window positions, counts and SHA-256 token hashes. The earlier
+locked official test evaluation remains separate. This QAT experiment never
+reads the test artifact.
+
+## Exact export invariants
+
+Before training, compare actual initial packed logits, fake-quantized logits
+and an initial ordinary export on the identical first train update window.
+After training, compare fake-quantized logits and final ordinary packed export
+on that same fixed train probe. The maximum absolute logit difference must be
+at most `1e-4` and all compared logits must be finite. No validation data is
+needed for these equivalence checks.
+
+For every gate/up and down bank the trained export must preserve VQ geometry,
+exact uint8 indices, number and dimensions of experts, correction rank list,
+scale and quantization group geometry, and payload bytes. Byte-level index
+SHA-256 hashes and direct tensor equality verify this across initial and final
+exports. Held-out validation uses the ordinary packed export and compares its
+actual resident and serialized expert/whole-model bytes with the initial model.
+
+## Reproduction
+
+Run in the existing TensorForge checkout. The model and dataset files must
+already be present in their ignored local caches, and are checked against
+pinned digests. The default benchmark runs on CPU using two Torch intra-op threads
+and one inter-op thread. The preflight requires at least 5 GiB available RAM,
+2 GiB free project disk and 2 GiB free temporary disk. Training checks sampled
+RSS against 4.5 GiB and available system RAM against a 1 GiB minimum before
+training and after each update. This is a sampled resource guard rather than
+an allocation limit or deployment memory measurement.
+
+```powershell
+$env:PYTHONDONTWRITEBYTECODE = '1'
+$env:CUDA_VISIBLE_DEVICES = '-1'
+$env:OMP_NUM_THREADS = '2'
+$env:MKL_NUM_THREADS = '2'
+$env:HF_HUB_OFFLINE = '1'
+$env:TRANSFORMERS_OFFLINE = '1'
+py -3.13 -B -m benchmarks.benchmark_hybrid_healing --initial ordinary --out results/benchmark_hybrid_healing_cpu.json
+```
+
+A different initial codec can be selected with `--initial feedback-r0` or
+`--initial feedback-r1` and a distinct result path. The update schedule,
+optimizer groups, rates and validation offsets are fixed. Existing output
+paths are refused. The local report is updated as baseline and packed
+comparisons finish, initial feedback banks fit and each 16-step training
+interval completes.
+
+The prior 128-step factor-only QAT fit took approximately 94 seconds on the
+same reference CPU. This hybrid experiment additionally learns shared
+codewords and per-group scales and propagates through the packed nonexpert
+head/backbone. The original FP32 teacher logits must be generated for 128 train
+windows and validation. Allow several minutes for full model preparation,
+training and measurements, depending on local resources. The actual elapsed
+training and sampled memory are included in the report.
+
+## Optional CUDA training
+
+By default every phase runs on CPU. With `--train-device cuda`, the original
+teacher, packed nonexpert installation, calibration, initial fitting,
+baseline measurements, fake/export equivalence and validation all remain on
+CPU. Only the fixed 128 Adam updates and their train probes move to the
+current visible CUDA device. A CUDA-enabled PyTorch interpreter is required;
+select the intended GPU in that process's `CUDA_VISIBLE_DEVICES` and ensure
+at least 6 GiB free GPU memory before invoking the study. The benchmark checks
+CUDA availability and free memory before accessing the checkpoint, checks that
+headroom again immediately before moving the training module, and rejects an
+unavailable or insufficient CUDA device. It does not silently select CPU.
+
+```powershell
+& $CUDA_PYTHON -B -m benchmarks.benchmark_hybrid_healing --initial ordinary --train-device cuda --out results/benchmark_hybrid_healing_cuda_train.json
+```
+
+Use the existing CUDA interpreter setup described in
+[Local CUDA preparation](cuda-setup.md), with `$CUDA_PYTHON` pointing to that
+interpreter. The CUDA path moves the registered fake-quantization masters and
+nonexpert backbone together, transferring only one fixed teacher/activation
+window at a time for optimizer steps. The CUDA timer explicitly synchronizes
+before and after each update. It records actual PyTorch CUDA allocated and
+reserved peaks, initial memory and sampled minimum free GPU memory, alongside
+the unchanged host-memory checks.
+
+Nonexpert content SHA-256 must match across CPU to CUDA and CUDA to CPU
+migration. Tensor object identities may be re-established after each transfer
+and are verified within each device phase. The trained model returns to CPU
+before fake-versus-packed export equivalence, index/geometry/byte checks and
+validation timing. Only the training device changes in this optional variant.
+CPU inference results remain directly comparable to the CPU-trained version.
+
+## Evaluation and limitations
+
+Every configuration is compared against the same original FP32 teacher with
+NLL, perplexity, teacher KL and top-1 agreement over the 1,024 held-out targets.
+Timing uses the same fixed 32-token prompt and four cached one-token steps.
+Initial cache prefill is excluded from the decode timer. One warmup and three
+actual measured repetitions are reported for prefill and decode. The fit and
+training times are separate from inference timing.
+
+The measured weight payload excludes optimizer state, FP32 masters and KV
+cache. Sampled process RSS includes retained original weights, packed backbone,
+teacher logits, trainable parameters and Adam state. It is not the memory of
+a standalone compressed deployment. These eager CPU reference measurements
+and small English Wikipedia validation span provide a controlled recovery
+comparison. They cannot establish general reasoning, coding or multilingual
+capability or the inference speed of fused native kernels.

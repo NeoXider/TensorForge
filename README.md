@@ -91,6 +91,8 @@ With the remaining eligible weights also packed to INT4, the complete TinyMoE pa
 
 On a new 1,024-target validation span, full INT4 reached PPL 283.75. The ordinary VQ16 + rank128 hybrid gave 476.83 and the inverse-Cholesky feedback variant gave 558.73 at the identical 34.37 MB full payload. None of the 40 proposed alternating updates improved the train-only objective, so the refined variant retained the feedback initialization. [Raw matched-byte results](results/benchmark_feedback_full_weight_cpu.json) · [Methodology](docs/feedback-methodology.md).
 
+A fixed-index [hybrid QAT experiment](docs/hybrid-healing-methodology.md) is prepared to recover quality by learning FP16 dictionary values, scales and INT4 rank128 factors at constant deployment bytes. The training harness supports CPU or explicitly selected CUDA training; full model measurement is pending available host/GPU memory.
+
 On Granite 1.3B, replacing just layer 0 preserved the other 23 layers and the router. The selected INT4 bank used 26.74 MB / PPL 33.82, and VQ4 + rank128 used 19.45 MB / PPL 36.58 on 256 validation targets. This is a partial-model transfer evaluation. [Granite selected-layer report](results/benchmark_granite_vector_layer0_cpu.json).
 
 The [pinned Nano header-based sizing model](docs/research.md#verified-official-checkpoint-layout) accounts for all 29 routed banks including MTP. With idealized INT4 nonexperts, a VQ16 + rank128 hybrid would require about 17.72 GB of weights; that low-rate variant's quality is unverified.

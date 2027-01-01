@@ -1,0 +1,591 @@
+"""Offline fixed-byte QAT recovery of VQ16 + rank-128 TinyMoE experts.
+
+FP32 teacher logits are captured before packing nonexperts. The selected
+initial hybrid, frozen original router/backbone, and fixed code indices are
+preserved through 128 predeclared train updates. Only ordinary packed exports
+are measured on the new official validation targets.
+"""
+from __future__ import annotations
+
+import argparse
+import gc
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import sys
+import time
+
+import torch
+
+from benchmarks import benchmark_activation as activation
+from benchmarks import benchmark_feedback_full_weight as feedback
+from benchmarks import benchmark_full_weight as full
+from benchmarks import benchmark_healing as healing
+from benchmarks import benchmark_healing_extended as extended
+from benchmarks import benchmark_real as base
+from benchmarks import benchmark_vector_correction as vector
+from benchmarks import benchmark_vector_full_weight as previous
+from benchmarks import benchmark_wikitext as wiki
+from tensorforge.hybrid_healing import TrainableQuantizedCorrection
+from tensorforge.quantized_correction import QuantizedCorrection
+
+ROOT = Path(__file__).resolve().parents[1]
+INITIAL_MODES = {"ordinary": feedback.D16_MODE, "feedback-r0": "feedback_vq16_r0", "feedback-r1": "feedback_vq16_r1"}
+TRAIN_PARTITIONS = 8
+TRAIN_START = 1024
+TRAIN_WINDOW = 32
+UPDATES_PER_PARTITION = 16
+TRAIN_STEPS = TRAIN_PARTITIONS * UPDATES_PER_PARTITION
+VALIDATION_PARTITIONS = 4
+VALIDATION_START = 1798
+VALIDATION_TARGETS = 128
+VALIDATION_WINDOWS_PER_PARTITION = 2
+THREADS = 2
+WARMUP = 1
+REPEATS = 3
+PROBE_COUNT = 8
+LEARNING_RATES = {"centroid": 1e-3, "log_scale": 1e-3, "factor": 1e-4}
+LOGIT_TOLERANCE = 1e-4
+TRAINING_RSS_LIMIT = int(4.5 * 2**30)
+TRAINING_FREE_MIN = 2**30
+CUDA_TRAINING_FREE_MIN = 6 * 2**30
+
+
+def select_corpus(train_rows, validation_rows, tokenizer):
+    calibration = wiki.windows_from_rows(train_rows, tokenizer, "train")
+    update_groups = extended._partition_windows(train_rows, tokenizer, TRAIN_PARTITIONS, TRAIN_START,
+                                                TRAIN_WINDOW, TRAIN_WINDOW, UPDATES_PER_PARTITION)
+    validation_groups = extended._partition_windows(validation_rows, tokenizer, VALIDATION_PARTITIONS, VALIDATION_START,
+                                                    VALIDATION_TARGETS + 1, VALIDATION_TARGETS, VALIDATION_WINDOWS_PER_PARTITION)
+    updates = [update_groups[part][index] for index in range(UPDATES_PER_PARTITION) for part in range(TRAIN_PARTITIONS)]
+    validation = [window for group in validation_groups for window in group]
+    update_positions = [(part, TRAIN_START + index * TRAIN_WINDOW)
+                        for index in range(UPDATES_PER_PARTITION) for part in range(TRAIN_PARTITIONS)]
+    validation_positions = [(part, VALIDATION_START + index * VALIDATION_TARGETS)
+                            for part in range(VALIDATION_PARTITIONS) for index in range(VALIDATION_WINDOWS_PER_PARTITION)]
+    update_meta = healing._window_metadata(updates, update_positions, "train")
+    evaluation_meta = healing._window_metadata(validation, validation_positions, "validation")
+    update_meta["prediction_targets"] = sum(window.numel() - 1 for window in updates)
+    evaluation_meta["prediction_targets"] = sum(window.numel() - 1 for window in validation)
+    evaluation_meta["row_partition_bounds"] = [(part * len(validation_rows) // VALIDATION_PARTITIONS,
+                                                (part + 1) * len(validation_rows) // VALIDATION_PARTITIONS)
+                                               for part in range(VALIDATION_PARTITIONS)]
+    if (calibration.input_tokens != 8192 or len(updates) != TRAIN_STEPS or update_meta["input_tokens"] != 4096
+            or evaluation_meta["prediction_targets"] != 1024):
+        raise ValueError("unexpected fixed WikiText calibration/update/validation token counts")
+    return calibration, updates, validation, update_meta, evaluation_meta
+
+
+def load_corpus(tokenizer, cache_dir):
+    return select_corpus(extended._read_rows("train", cache_dir),
+                         extended._read_rows("validation", cache_dir), tokenizer)
+
+
+def build_trainable(initial):
+    return [base.CompactExperts(compact.act_fn, "shared",
+                                basis_gate=TrainableQuantizedCorrection(compact.basis_gate),
+                                basis_down=TrainableQuantizedCorrection(compact.basis_down))
+            for compact in initial]
+
+
+def export_trainable(trainables):
+    return [base.CompactExperts(compact.act_fn, "shared", basis_gate=compact.basis_gate.export(),
+                                basis_down=compact.basis_down.export()) for compact in trainables]
+
+
+def hybrid_banks(compacts):
+    return [codec for compact in compacts for codec in (compact.basis_gate, compact.basis_down)]
+
+
+def code_index_sha256(compacts):
+    """Digest exact stored uint8 code assignments in fixed layer/projection order."""
+    digest = hashlib.sha256()
+    for index, codec in enumerate(hybrid_banks(compacts)):
+        codes = codec.base.codes
+        if codes.dtype != torch.uint8:
+            raise ValueError("hybrid code indices must remain uint8")
+        header = json.dumps([index, list(codes.shape)], separators=(",", ":")).encode()
+        digest.update(len(header).to_bytes(8, "little"))
+        digest.update(header)
+        digest.update(memoryview(codes.detach().cpu().contiguous().numpy()).cast("B"))
+    return digest.hexdigest()
+
+
+def _geometry(codec: QuantizedCorrection):
+    if not isinstance(codec, QuantizedCorrection):
+        raise TypeError("expected ordinary packed hybrid codec")
+    vq, factors = codec.base, codec.correction
+    return (codec.shape, codec.order, codec.nbytes,
+            vq.shape, vq.block_size, vq.scale_group_size, vq.codebook_size, vq.stages,
+            factors.shape, factors.rank, factors.group_size, factors.quant_group_size,
+            factors.quantize, factors.ranks)
+
+
+def verify_fixed_format(initial, exported):
+    before, after = hybrid_banks(initial), hybrid_banks(exported)
+    if not before or len(before) != len(after):
+        raise RuntimeError("hybrid bank or expert count changed during training")
+    for packed, result in zip(before, after, strict=True):
+        if _geometry(packed) != _geometry(result):
+            raise RuntimeError("hybrid export changed stored geometry, rank or payload")
+        if not torch.equal(packed.base.codes, result.base.codes):
+            raise RuntimeError("hybrid export changed fixed uint8 code indices")
+    a, b = code_index_sha256(initial), code_index_sha256(exported)
+    if a != b:
+        raise RuntimeError("hybrid code index digest changed")
+    return {"banks": len(before), "same_code_indices": True, "same_geometry_ranks_and_payload": True,
+            "code_indices_sha256_initial": a, "code_indices_sha256_exported": b}
+
+
+def verify_size_parity(initial_entry, exported_entry):
+    keys = ("expert_payload_bytes_independent", "expert_serialized_bytes", "nonexpert_payload_bytes",
+            "nonexpert_serialized_weight_files_bytes", "full_model_payload_bytes", "full_model_weight_files_bytes")
+    initial = {key: initial_entry[key] for key in keys}
+    exported = {key: exported_entry[key] for key in keys}
+    same_nonexperts = initial_entry["nonexpert_content_sha256"] == exported_entry["nonexpert_content_sha256"]
+    if initial != exported or not same_nonexperts:
+        raise RuntimeError("hybrid train/export changed resident, serialized or nonexpert bytes")
+    return {"matched_payload_and_serialized_bytes": True, "matched_nonexpert_content": same_nonexperts,
+            "initial_bytes": initial, "exported_bytes": exported}
+
+
+def optimizer_groups(model, trainables):
+    """Require optimizer groups to partition exactly the registered trainable masters."""
+    categorized = {name: [] for name in LEARNING_RATES}
+    for codec in hybrid_banks(trainables):
+        if not isinstance(codec, TrainableQuantizedCorrection):
+            raise TypeError("optimizer needs trainable hybrid codecs")
+        categorized["centroid"].append(codec.base.codebook_master)
+        categorized["log_scale"].append(codec.base.log_scale_delta)
+        categorized["factor"].extend(codec.correction.parameters())
+    params = [parameter for group in categorized.values() for parameter in group]
+    if any(not isinstance(parameter, torch.nn.Parameter) or not parameter.requires_grad or parameter.dtype != torch.float32
+           for parameter in params):
+        raise ValueError("optimizer must receive every trainable FP32 hybrid master")
+    ids = {id(parameter) for parameter in params}
+    actual = {id(parameter) for parameter in model.parameters() if parameter.requires_grad}
+    if not ids or len(ids) != len(params) or ids != actual or any(not group for group in categorized.values()):
+        raise ValueError("only distinct registered hybrid masters may be optimized")
+    groups = [{"params": parameters, "lr": LEARNING_RATES[name], "name": name}
+              for name, parameters in categorized.items()]
+    frozen = [parameter for parameter in model.parameters() if id(parameter) not in ids]
+    if any(parameter.grad is not None for parameter in frozen):
+        raise RuntimeError("frozen parameter already has a gradient")
+    return groups, frozen
+
+
+def _resource_sample():
+    rss, free = base.rss_bytes(), base.free_ram_bytes()
+    if rss is None or free is None:
+        raise RuntimeError("training resource measurements unavailable")
+    if rss > TRAINING_RSS_LIMIT:
+        raise RuntimeError("combined training RSS safety cap exceeded")
+    if free < TRAINING_FREE_MIN:
+        raise RuntimeError("free host RAM fell below 1 GiB during training")
+    return rss, free
+
+
+def check_cuda_resources(device):
+    free, total = torch.cuda.mem_get_info(device)
+    if free < CUDA_TRAINING_FREE_MIN:
+        raise RuntimeError("CUDA hybrid QAT requires at least 6 GiB free GPU memory")
+    return {"free_cuda_bytes": int(free), "total_cuda_bytes": int(total)}
+
+
+def preflight_train_device(requested):
+    if requested == "cpu":
+        return torch.device("cpu"), {"device": "cpu"}
+    if requested != "cuda" or not torch.cuda.is_available():
+        raise RuntimeError("CUDA training requires available CUDA-enabled PyTorch")
+    device = torch.device("cuda", torch.cuda.current_device())
+    resources = check_cuda_resources(device)
+    return device, {"device": str(device), "cuda_name": torch.cuda.get_device_name(device), **resources}
+
+
+def migrate_training_model(model, trainables, device, expected_digest):
+    """Re-establish object identities after migration, preserving exact nonexpert content."""
+    model.to(device)
+    if any(tensor.device != device for tensor in (*model.parameters(), *model.buffers())):
+        raise RuntimeError("QAT device migration left a registered tensor on another device")
+    snapshot = previous.nonexpert_snapshot(model, trainables)
+    if snapshot[1] != expected_digest:
+        raise RuntimeError("nonexpert weight content changed during QAT device migration")
+    return snapshot
+
+
+def train_fixed(model, trainables, updates, teacher, *, expected_steps=TRAIN_STEPS,
+                probe_count=PROBE_COUNT, progress=None, device="cpu"):
+    """One fixed pass on train windows; probe traces never select model checkpoints."""
+    if (type(expected_steps) is not int or expected_steps <= 0 or len(updates) != expected_steps
+            or len(updates) != len(teacher) or not 1 <= probe_count <= len(updates)):
+        raise ValueError("invalid fixed train window schedule")
+    device = torch.device(device)
+    groups, frozen = optimizer_groups(model, trainables)
+    params = [parameter for group in groups for parameter in group["params"]]
+    if any(parameter.device != device for parameter in (*params, *frozen)):
+        raise RuntimeError("hybrid optimizer parameters do not share the selected training device")
+    is_cuda = device.type == "cuda"
+    if is_cuda:
+        torch.cuda.synchronize(device)
+        torch.cuda.reset_peak_memory_stats(device)
+        cuda_initial = {"allocated_bytes": torch.cuda.memory_allocated(device),
+                        "reserved_bytes": torch.cuda.memory_reserved(device)}
+        min_cuda_free = int(torch.cuda.mem_get_info(device)[0])
+    parameter_ids = {id(parameter) for parameter in params}
+    trained = set()
+    model.eval()
+    optimizer = torch.optim.Adam(groups)
+    targets = [target.detach() for target in teacher]
+
+    def objective(index):
+        ids = updates[index].to(device)
+        target = targets[index].to(device)
+        loss = healing.distillation_loss(model(input_ids=ids, use_cache=False).logits, target)
+        if not torch.isfinite(loss).item():
+            raise RuntimeError("nonfinite hybrid distillation loss")
+        return loss
+
+    def probe():
+        with torch.no_grad():
+            return sum(float(objective(index)) for index in range(probe_count)) / probe_count
+
+    rss, free = _resource_sample()
+    peak_rss, min_free = rss, free
+    initial_probe = probe()
+    rss, free = _resource_sample()
+    peak_rss, min_free = max(peak_rss, rss), min(min_free, free)
+    trace = []
+    update_seconds = 0.0
+    for index in range(expected_steps):
+        if is_cuda:
+            torch.cuda.synchronize(device)
+        started = time.perf_counter()
+        optimizer.zero_grad(set_to_none=True)
+        loss = objective(index)
+        loss.backward()
+        if any(parameter.grad is not None for parameter in frozen):
+            raise RuntimeError("frozen model parameter received a gradient")
+        observed = set()
+        for parameter in params:
+            if parameter.grad is not None:
+                if not torch.isfinite(parameter.grad).all().item():
+                    raise RuntimeError("nonfinite hybrid master gradient")
+                observed.add(id(parameter))
+        if not observed or not observed.issubset(parameter_ids):
+            raise RuntimeError("invalid hybrid gradient routing")
+        trained.update(observed)
+        optimizer.step()
+        if any(not torch.isfinite(parameter).all().item() for parameter in params):
+            raise RuntimeError("nonfinite hybrid master after optimizer step")
+        if is_cuda:
+            torch.cuda.synchronize(device)
+        update_seconds += time.perf_counter() - started
+        trace.append({"step": index + 1, "train_window": index, "kl_before_update": float(loss.detach())})
+        rss, free = _resource_sample()
+        peak_rss, min_free = max(peak_rss, rss), min(min_free, free)
+        if is_cuda:
+            min_cuda_free = min(min_cuda_free, int(torch.cuda.mem_get_info(device)[0]))
+        if progress is not None and ((index + 1) % 16 == 0 or index + 1 == expected_steps):
+            checkpoint = {"steps_completed": index + 1, "step_trace": list(trace), "initial_train_probe_kl": initial_probe,
+                          "update_seconds": update_seconds, "sampled_max_training_rss_bytes": peak_rss,
+                          "sampled_min_free_ram_bytes": min_free, "train_device": str(device)}
+            if is_cuda:
+                checkpoint["cuda_memory"] = {"peak_allocated_bytes": torch.cuda.max_memory_allocated(device),
+                                             "peak_reserved_bytes": torch.cuda.max_memory_reserved(device),
+                                             "sampled_min_free_bytes": min_cuda_free}
+            progress(checkpoint)
+    optimizer.zero_grad(set_to_none=True)
+    final_probe = probe()
+    rss, free = _resource_sample()
+    peak_rss, min_free = max(peak_rss, rss), min(min_free, free)
+    result_groups = {
+        group["name"]: {"learning_rate": group["lr"], "parameter_count": sum(p.numel() for p in group["params"]),
+                        "parameter_bytes": sum(p.numel() * p.element_size() for p in group["params"]),
+                        "tensor_count": len(group["params"]),
+                        "tensors_receiving_gradients": sum(id(p) in trained for p in group["params"])}
+        for group in groups
+    }
+    if any(not item["tensors_receiving_gradients"] for item in result_groups.values()):
+        raise RuntimeError("one or more optimizer groups received no gradient")
+    result = {"steps_completed": expected_steps, "step_trace": trace, "update_seconds": update_seconds,
+            "train_device": str(device),
+            "initial_train_probe_kl": initial_probe, "final_train_probe_kl": final_probe,
+            "train_probe_window_indices": list(range(probe_count)),
+            "train_probe_note": "fixed in-sample train update windows, no validation or selection",
+            "sampled_max_training_rss_bytes": peak_rss, "sampled_min_free_ram_bytes": min_free,
+            "trainable_parameter_count": sum(parameter.numel() for parameter in params),
+            "trainable_parameter_bytes": sum(parameter.numel() * parameter.element_size() for parameter in params),
+            "trainable_tensor_count": len(params), "tensors_receiving_gradients": len(trained),
+            "optimizer_groups": result_groups, "frozen_parameters_received_no_gradient": True}
+    if is_cuda:
+        torch.cuda.synchronize(device)
+        result["cuda_memory"] = {"initial": cuda_initial, "peak_allocated_bytes": torch.cuda.max_memory_allocated(device),
+                                 "peak_reserved_bytes": torch.cuda.max_memory_reserved(device),
+                                 "sampled_min_free_bytes": min(min_cuda_free, int(torch.cuda.mem_get_info(device)[0]))}
+    return result
+
+
+def verify_logits(left, right, label):
+    if left.shape != right.shape or not torch.isfinite(left).all().item() or not torch.isfinite(right).all().item():
+        raise RuntimeError(f"nonfinite or mismatched {label} logits")
+    maximum = float((left - right).abs().max())
+    if maximum > LOGIT_TOLERANCE:
+        raise RuntimeError(f"{label} logits differ by {maximum} beyond {LOGIT_TOLERANCE}")
+    return {"max_abs_logit_difference": maximum, "tolerance": LOGIT_TOLERANCE, "passed": True,
+            "probe_split": "train", "probe_update_window_index": 0}
+
+
+def _record_failure(report, phase, exc):
+    report["failures"].append(f"{phase}: {type(exc).__name__}")
+    print(f"{phase}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+
+
+def run(args):
+    torch.set_num_threads(THREADS)
+    torch.set_num_interop_threads(1)
+    torch.manual_seed(1701)
+    free = previous.check_resources()
+    train_device, train_device_preflight = preflight_train_device(args.train_device)
+    if shutil.disk_usage(ROOT).free < 2 * 2**30:
+        raise RuntimeError("at least 2 GiB free project disk required")
+    snapshot = activation._snapshot_path(args.model_cache)
+    base.verify_snapshot(str(snapshot), str(args.model_cache))
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    tokenizer = AutoTokenizer.from_pretrained(snapshot, local_files_only=True, trust_remote_code=False)
+    calibration, updates, validation, update_metadata, evaluation = load_corpus(tokenizer, args.cache_dir)
+    if calibration.token_sha256 != extended.CALIBRATION_SHA256 or update_metadata["window_ids_sha256"] != extended.UPDATE_SHA256:
+        raise ValueError("pinned train calibration or fixed update token hashes changed")
+    model = AutoModelForCausalLM.from_pretrained(snapshot, local_files_only=True, trust_remote_code=False,
+                                               use_safetensors=True, dtype=torch.float32).to("cpu").eval()
+    model.requires_grad_(False)
+    if issues := base.validate_config(model.config):
+        raise ValueError(f"pinned model config mismatch: {issues}")
+    slots = [base.get_moe(layer) for layer in model.model.layers]
+    originals = [slot.experts for slot in slots]
+    original_nonexperts = full.nonexpert_accounting(model, originals)
+    original_serialized = full.serialize_nonexperts(model, originals)
+    original_snapshot = previous.nonexpert_snapshot(model, originals)
+    raw_experts = vector.raw_expert_accounting(originals)
+    original_full_payload = previous.complete_payload(model, originals, None, original_nonexperts["weight_storage_bytes"],
+                                                      raw_experts["expert_payload_bytes_independent"])
+    prompt, equivalence_probe = validation[0][:, :32], updates[0]
+    teacher_validation = healing.teacher_logits(model, validation)
+    teacher_updates = healing.teacher_logits(model, updates)
+    report = {
+        "schema": 1, "scope": "exploratory fixed-byte hybrid QAT recovery on new official validation offsets",
+        "model": {"id": base.MODEL_ID, "revision": base.PINNED_REVISION},
+        "dataset": {"id": wiki.DATASET_ID, "revision": wiki.DATASET_REVISION, "config": wiki.DATASET_CONFIG,
+                    "artifacts": {name: wiki.ARTIFACTS[name].sha256 for name in ("train", "validation")}},
+        "data": {"calibration": {"split": "train", **calibration.metadata()}, "updates": update_metadata,
+                 "evaluation": evaluation, "position_definition": "partition index and token offset within its own stream"},
+        "settings": {"selected_initial": args.initial, "initial_mode": feedback.mode_settings(INITIAL_MODES[args.initial]),
+                     "teacher": "original FP32 before packing nonexperts", "train_steps": TRAIN_STEPS,
+                     "optimizer": "Adam", "learning_rates": LEARNING_RATES, "calibration_cap": wiki.CAP,
+                     "reservoir_seed": 1701, "threads": THREADS, "warmup": WARMUP, "repeats": REPEATS,
+                     "timing_prompt_tokens": prompt.numel(), "training_rss_cap_bytes": TRAINING_RSS_LIMIT,
+                     "training_min_free_ram_bytes": TRAINING_FREE_MIN, "train_device": str(train_device),
+                     "cuda_training_min_free_bytes": CUDA_TRAINING_FREE_MIN},
+        "environment": {"device": "cpu", "dtype": "float32", "torch": torch.__version__, "free_ram_at_start_bytes": free,
+                        "training_device_preflight": train_device_preflight},
+        "original_nonexperts": {**original_nonexperts, "serialized_weight_files_bytes": original_serialized,
+                                "content_sha256": original_snapshot[1]},
+        "raw_experts": raw_experts, "original_full_model_payload_bytes": original_full_payload,
+        "original_full_model_weight_files_bytes": original_serialized + raw_experts["expert_serialized_bytes"],
+        "configs": {}, "failures": [],
+        "limitations": [
+            "Fixed train-only schedule and new official validation offsets (1798,1926); no test data access in this study.",
+            "Train probe windows are in-sample; only the initial and final ordinary packed hybrid are evaluated on validation.",
+            "All compressed variants share the same packed nonexpert objects/content; only FP32 centroid, log-scale and factor masters train.",
+            "Resident and serialized weight accounting excludes optimizer state, runtime buffers and a model manifest.",
+            "Sampled RSS includes original experts, teacher and trainable masters/optimizer, not compact deployment peak.",
+            "Speed is eager CPU reference with true four cached decode steps excluding initial prefill, no fused-kernel inference claim.",
+        ],
+    }
+
+    def swap(modules):
+        for slot, module in zip(slots, modules, strict=True):
+            slot.experts = module
+        model.eval()
+
+    def measure(name, compacts, nonexperts, serialized, weight_snapshot, fit_seconds):
+        previous.verify_nonexperts(model, originals, nonexperts, weight_snapshot)
+        if compacts is None or name == "identity_custom":
+            expert = {key: value for key, value in raw_experts.items() if key != "original_elements"}
+        else:
+            expert = vector.encoded_accounting(compacts, raw_experts["original_elements"])
+        payload = previous.complete_payload(model, originals, compacts, nonexperts["weight_storage_bytes"],
+                                            expert["expert_payload_bytes_independent"])
+        quality = base.compute_quality(teacher_validation, teacher_validation, validation) if name == "fp32" else wiki.stream_quality(
+            model, teacher_validation, validation, identity=name == "identity_custom")
+        previous.validate_quality(name, quality)
+        timing = activation.measure_speed(model, prompt, WARMUP, REPEATS)
+        if issues := vector.timing_issues(timing, REPEATS):
+            for issue in issues:
+                print(f"{name} timing: {issue}", file=sys.stderr, flush=True)
+                timing[issue.split(":", 1)[0]] = {"error": "timing failed; details in terminal"}
+            report["failures"].append(f"{name}: timing validation failed")
+        previous.verify_nonexperts(model, originals, nonexperts, weight_snapshot)
+        entry = {
+            **expert, "nonexpert_payload_bytes": nonexperts["weight_storage_bytes"],
+            "nonexpert_serialized_weight_files_bytes": serialized, "nonexpert_content_sha256": weight_snapshot[1],
+            "full_model_payload_bytes": payload, "full_model_weight_files_bytes": serialized + expert["expert_serialized_bytes"],
+            "compression_ratio_vs_fp32_full_model": original_full_payload / payload,
+            "expert_fit_seconds": fit_seconds, "combined_rss_sample_bytes": base.rss_bytes(),
+            "quality_vs_fp32_teacher": quality, "timing": timing,
+        }
+        report["configs"][name] = entry
+        activation._write_report(args.out, report)
+        print(name, "PPL", quality["perplexity"], "full payload bytes", payload, flush=True)
+        return entry
+
+    try:
+        rss, available = _resource_sample()
+        report["pretraining_resource_samples"] = {"after_teacher_logits": {"rss_bytes": rss, "free_ram_bytes": available}}
+        measure("fp32", None, original_nonexperts, original_serialized, original_snapshot, 0.0)
+        started = time.perf_counter()
+        identity = [previous.build_variant("identity_custom", original) for original in originals]
+        fit_seconds = time.perf_counter() - started
+        swap(identity)
+        measure("identity_custom", identity, original_nonexperts, original_serialized, original_snapshot, fit_seconds)
+        swap(originals)
+        del identity
+        gc.collect()
+        started = time.perf_counter()
+        report["nonexpert_policy"] = full.pack_nonexperts(model)
+        report["nonexpert_pack_seconds"] = time.perf_counter() - started
+        if any(slot.experts is not original for slot, original in zip(slots, originals, strict=True)):
+            raise RuntimeError("nonexpert policy replaced an expert module")
+        packed_nonexperts = full.nonexpert_accounting(model, originals)
+        packed_serialized = full.serialize_nonexperts(model, originals)
+        packed_snapshot = previous.nonexpert_snapshot(model, originals)
+        report["fixed_nonexperts"] = {**packed_nonexperts, "serialized_weight_files_bytes": packed_serialized,
+                                      "content_sha256": packed_snapshot[1]}
+        started = time.perf_counter()
+        int4 = [previous.build_variant("full_int4", original) for original in originals]
+        fit_seconds = time.perf_counter() - started
+        swap(int4)
+        measure("full_int4", int4, packed_nonexperts, packed_serialized, packed_snapshot, fit_seconds)
+        swap(originals)
+        del int4
+        gc.collect()
+        started = time.perf_counter()
+        captures = activation.capture_model(model.model, originals, calibration.windows, cap=wiki.CAP, seed=1701)
+        report["calibration_coverage"] = activation.coverage_summary(captures, wiki.CAP)
+        report["calibration_coverage"].update(capture_seconds=time.perf_counter() - started,
+                                              forward_scope="packed nonexpert transformer backbone, no output head",
+                                              nonexpert_content_sha256=packed_snapshot[1])
+        previous.verify_nonexperts(model, originals, packed_nonexperts, packed_snapshot)
+        initial = []
+        diagnostics_records = []
+        fit_seconds = 0.0
+        for layer, (original, capture) in enumerate(zip(originals, captures, strict=True)):
+            def checkpoint_bank(record, index=layer):
+                diagnostics_records.append({"layer": index, **record})
+                report["initial_feedback_diagnostics"] = feedback.summarize_banks(diagnostics_records, 2 * len(originals))
+                activation._write_report(args.out, report)
+                print("initial fit layer", index, record["projection"], "seconds", round(record["fit_seconds"], 2), flush=True)
+
+            started = time.perf_counter()
+            compact, diagnostics = feedback.build_variant(INITIAL_MODES[args.initial], original, capture, on_bank=checkpoint_bank)
+            fit_seconds += (sum(record["fit_seconds"] for record in diagnostics)
+                            if diagnostics else time.perf_counter() - started)
+            initial.append(compact)
+        del captures
+        gc.collect()
+        swap(initial)
+        initial_entry = measure("hybrid_initial", initial, packed_nonexperts, packed_serialized, packed_snapshot, fit_seconds)
+        initial_logits = healing.teacher_logits(model, [equivalence_probe])[0]
+        trainables = build_trainable(initial)
+        swap(trainables)
+        rss, available = _resource_sample()
+        report["pretraining_resource_samples"]["after_trainable_attachment"] = {"rss_bytes": rss, "free_ram_bytes": available}
+        if previous.nonexpert_snapshot(model, trainables) != packed_snapshot:
+            raise RuntimeError("nonexpert weight objects/content changed in QAT model")
+        initial_fake = healing.teacher_logits(model, [equivalence_probe])[0]
+        report["initial_fake_equivalence"] = verify_logits(initial_logits, initial_fake, "initial actual vs fake")
+        initial_export = export_trainable(trainables)
+        report["initial_export_geometry"] = verify_fixed_format(initial, initial_export)
+        swap(initial_export)
+        previous.verify_nonexperts(model, originals, packed_nonexperts, packed_snapshot)
+        exported_logits = healing.teacher_logits(model, [equivalence_probe])[0]
+        report["initial_export_equivalence"] = verify_logits(initial_logits, exported_logits, "initial actual vs export")
+        del initial_export, initial_logits, initial_fake, exported_logits
+        swap(trainables)
+        gc.collect()
+        activation._write_report(args.out, report)
+
+        def progress(update):
+            report["training_progress"] = update
+            activation._write_report(args.out, report)
+            print("hybrid training step", update["steps_completed"], "KL", update["step_trace"][-1]["kl_before_update"], flush=True)
+
+        training_snapshot = packed_snapshot
+        cuda_attached = False
+        try:
+            if train_device.type == "cuda":
+                report["training_device_migration"] = {"pre_move_cuda_resources": check_cuda_resources(train_device),
+                                                        "cpu_initial_nonexpert_sha256": packed_snapshot[1]}
+                cuda_attached = True
+                training_snapshot = migrate_training_model(model, trainables, train_device, packed_snapshot[1])
+                report["training_device_migration"]["cuda_nonexpert_sha256"] = training_snapshot[1]
+                activation._write_report(args.out, report)
+            started = time.perf_counter()
+            report["training"] = train_fixed(model, trainables, updates, teacher_updates, progress=progress, device=train_device)
+            report["training"]["including_fixed_train_probes_seconds"] = time.perf_counter() - started
+            if previous.nonexpert_snapshot(model, trainables) != training_snapshot or any(
+                    parameter.grad is not None for original in originals for parameter in original.parameters()):
+                raise RuntimeError("frozen nonexpert/original expert parameters changed during QAT")
+        finally:
+            if cuda_attached:
+                packed_snapshot = migrate_training_model(model, trainables, torch.device("cpu"), packed_snapshot[1])
+                report["training_device_migration"]["cpu_returned_nonexpert_sha256"] = packed_snapshot[1]
+                torch.cuda.synchronize(train_device)
+                torch.cuda.empty_cache()
+                activation._write_report(args.out, report)
+        fake_final = healing.teacher_logits(model, [equivalence_probe])[0]
+        healed_export = export_trainable(trainables)
+        report["final_export_geometry"] = verify_fixed_format(initial, healed_export)
+        swap(healed_export)
+        del trainables, initial, teacher_updates
+        gc.collect()
+        final_logits = healing.teacher_logits(model, [equivalence_probe])[0]
+        report["final_export_equivalence"] = verify_logits(fake_final, final_logits, "final fake vs export")
+        activation._write_report(args.out, report)
+        final_entry = measure("hybrid_healed_export", healed_export, packed_nonexperts, packed_serialized, packed_snapshot,
+                              report["training"]["update_seconds"])
+        report["same_deployment_bytes"] = verify_size_parity(initial_entry, final_entry)
+        initial_quality, final_quality = initial_entry["quality_vs_fp32_teacher"], final_entry["quality_vs_fp32_teacher"]
+        report["healed_minus_initial_quality"] = {key: final_quality[key] - initial_quality[key] for key in
+                                                  ("nll", "perplexity", "kl_teacher_mean", "top1_teacher_agreement")}
+    except Exception as exc:
+        _record_failure(report, "hybrid healing", exc)
+    finally:
+        swap(originals)
+        activation._write_report(args.out, report)
+    print(json.dumps({"out": args.out.name, "failures": report["failures"]}), flush=True)
+    return 1 if report["failures"] else 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--initial", choices=tuple(INITIAL_MODES), default="feedback-r0")
+    parser.add_argument("--train-device", choices=("cpu", "cuda"), default="cpu",
+                        help="optional CUDA optimizer updates only; all fits and validation stay on CPU")
+    parser.add_argument("--cache-dir", type=Path, default=ROOT / ".cache/wikitext")
+    parser.add_argument("--model-cache", type=Path, default=ROOT / ".cache/huggingface")
+    parser.add_argument("--out", type=Path, default=ROOT / "results/benchmark_hybrid_healing_cpu.json")
+    args = parser.parse_args(argv)
+    args.out = args.out.resolve()
+    if not args.out.is_relative_to(ROOT / "results") or args.out.suffix != ".json" or args.out.exists():
+        parser.error("--out must be a new JSON path inside project results")
+    try:
+        return run(args)
+    except Exception as exc:
+        print(f"Hybrid healing benchmark failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
