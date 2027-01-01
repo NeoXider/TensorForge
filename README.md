@@ -85,6 +85,10 @@ On 1,024 new WikiText-2 validation targets, with unchanged FP32 nonexpert weight
 
 The hybrid reduced expert payload by 15.0% at +4.94% perplexity versus INT4 (teacher KL 0.0784 vs 0.0256). Full payload fell by 3.7% and reference decoding was slower. These are exploratory text metrics. [All ten configurations](results/benchmark_vector_correction_cpu.json) · [Methodology](docs/vector-correction-methodology.md).
 
+On a second 1,024-target validation span, the ordinary VQ4 + rank128 hybrid reached PPL 195.23 versus 190.63 for INT4, at the same 31.96 vs 37.60 MB expert payload. Diagonal activation-sensitive VQ kept exact payload and serialized sizes across all three matched pairs, but PPL increased slightly for each pair (hybrid VQ4: 196.71). [Matched-rate experiment](results/benchmark_vector_correction_activation_cpu.json).
+
+The [pinned Nano header-based sizing model](docs/research.md#verified-official-checkpoint-layout) accounts for all 29 routed banks including MTP. With idealized INT4 nonexperts, a VQ16 + rank128 hybrid would require about 17.72 GB of weights; that low-rate variant's quality is unverified.
+
 ## Experiment tools
 
 - [Granite 1.3B transfer slice](results/benchmark_granite_slice_cpu.json): all 32 expert down projections and router, raw BF16 33.62 MB, INT4 8.98 MB (relative SSE 0.0124), shared rank128 2.57 MB (SSE 0.5948). This verifies another architecture's tensor codec, without full-model quality evidence.

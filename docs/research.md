@@ -69,6 +69,21 @@ The following model-size sketch assumes 53.4 decimal GB initially, with roughly 
 
 These are arithmetic estimates under a single representation. Higher-precision factors, retained tensors, residuals, runtime buffers and alignment can shift the result substantially. The first target of 25–30 GB with 95% of baseline quality is an experimental acceptance goal. The 13–20 GB range will be explored only where the measured quality-size frontier supports it.
 
+### Verified official checkpoint layout
+
+For [NemoChonk Nano revision `001e8a3`](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview/tree/001e8a39c5a0559a4da5683056bcc5547f0a2a18), HTTP range reads of the four safetensors headers and the weight index identify 28 main routed banks and one MTP bank, each with all 512 experts and two matrices of logical shapes `[4096,768]` and `[768,4096]`. The files total 63,290,582,542 bytes, including 49,627,004,928 bytes of packed expert weights/scales, 13,656,846,782 bytes of BF16/F32 tensors and 6,730,832 bytes of headers. Only metadata ranges were retrieved. The 53.4 GB scenario above uses a different assumed nonexpert budget.
+
+With these verified dimensions, group size 16, INT4 shared factors, rank 128, K256 vector dictionaries and FP16 scale groups of 64, the following are calculated weight payloads in decimal GB. The ideal nonexpert INT4 column assumes all BF16 tensors achieve 4.25 bits/weight and F32 tensors remain unchanged; actual eligible tensors, alignment and inference allocations require measurement.
+
+| Representation | Expert GB | Original nonexperts included | Ideal nonexpert INT4 included |
+| --- | ---: | ---: | ---: |
+| Shared rank128 | 5.22 | 18.87 | 8.97 |
+| VQ4 + rank128 | 31.49 | 45.15 | 35.24 |
+| VQ8 + rank128 | 19.81 | 33.47 | 23.56 |
+| VQ16 + rank128 | 13.98 | 27.63 | 17.72 |
+
+The near-20 GB hybrid scenario therefore requires both a much lower-rate base and compressed nonexperts. No quality or runtime result for this checkpoint is established by the sizing calculation.
+
 ## Experiment design
 
 1. **Baseline.** Load the same pinned trained checkpoint, run its normal evaluation and verify that the reference adapter is equivalent before transforming its weights.

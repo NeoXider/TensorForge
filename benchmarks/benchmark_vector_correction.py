@@ -31,6 +31,7 @@ from tensorforge.embedding import unique_storage_nbytes
 
 ROOT = Path(__file__).resolve().parents[1]
 VALIDATION_START = 770
+ACTIVATION_VALIDATION_START = 1027
 VALIDATION_PARTITIONS = 4
 VALIDATION_TARGETS = 128
 VALIDATION_WINDOWS_PER_PARTITION = 2
@@ -64,6 +65,17 @@ MODES = {
 REQUIRED_MODES = ("fp32", "identity_custom", "expert_int4")
 CORE_MODES = tuple(MODES)[:-2]
 SHORTLIST = ("qr_rank128", "vq1x8", "hybrid_base_first_vq1x8")
+ACTIVATION_PAIRS = {
+    "act_vq1x4": "vq1x4",
+    "act_hybrid_base_first_vq1x8": "hybrid_base_first_vq1x8",
+    "act_hybrid_base_first_vq1x4": "hybrid_base_first_vq1x4",
+}
+MODES.update({
+    "act_vq1x4": Mode("act_vq", 4, 1),
+    "act_hybrid_base_first_vq1x8": Mode("act_hybrid", 8, 1, "base-first"),
+    "act_hybrid_base_first_vq1x4": Mode("act_hybrid", 4, 1, "base-first"),
+})
+ACTIVATION_MODES = (*REQUIRED_MODES, *ACTIVATION_PAIRS.values(), *ACTIVATION_PAIRS)
 
 
 def select_modes(value: str) -> list[str]:
@@ -71,34 +83,40 @@ def select_modes(value: str) -> list[str]:
     if any(name not in MODES for name in requested) or len(requested) != len(set(requested)):
         raise argparse.ArgumentTypeError("modes must be known, distinct comma-separated names")
     selected = set(requested) | set(REQUIRED_MODES)
+    selected.update(baseline for activated, baseline in ACTIVATION_PAIRS.items() if activated in selected)
     return [name for name in MODES if name in selected]
 
 
 def mode_settings(name: str) -> dict:
     mode = MODES[name]
     result = {"kind": mode.kind}
-    if mode.kind in ("vq", "hybrid"):
+    if mode.kind in ("vq", "hybrid", "act_vq", "act_hybrid"):
         result.update(VQ_COMMON, block_size=mode.block_size, stages=mode.stages,
                       ideal_index_bits_per_weight=8 * mode.stages / mode.block_size,
                       input_block_padding_counted=True)
-    if mode.kind in ("hybrid", "qr"):
+    if mode.kind in ("hybrid", "qr", "act_hybrid"):
         result.update(rank=RANK, group_size=wiki.GROUP_SIZE, quant_group_size=wiki.QGROUP,
                       ridge=RIDGE, orthonormalize=True, calibration="official train only")
-    if mode.kind == "hybrid":
+    if mode.kind in ("hybrid", "act_hybrid"):
         result["order"] = mode.order
+    if mode.kind in ("act_vq", "act_hybrid"):
+        result.update(ridge=RIDGE, calibration="official train only",
+                      codebook_objective="diagonal activation sensitivity times actual FP16 scale squared",
+                      missing_activation="unit importance; exact existing VQ if all absent or zero")
     if mode.kind == "int4":
         result["quant_group_size"] = wiki.QGROUP
     return result
 
 
-def select_corpus(train_rows, validation_rows, tokenizer):
+def select_corpus(train_rows, validation_rows, tokenizer, *, activation_study=False):
+    validation_start = ACTIVATION_VALIDATION_START if activation_study else VALIDATION_START
     calibration = wiki.windows_from_rows(train_rows, tokenizer, "train")
     validation_groups = extended._partition_windows(
-        validation_rows, tokenizer, VALIDATION_PARTITIONS, VALIDATION_START,
+        validation_rows, tokenizer, VALIDATION_PARTITIONS, validation_start,
         VALIDATION_TARGETS + 1, VALIDATION_TARGETS, VALIDATION_WINDOWS_PER_PARTITION,
     )
     validation = [window for group in validation_groups for window in group]
-    positions = [(part, VALIDATION_START + window * VALIDATION_TARGETS)
+    positions = [(part, validation_start + window * VALIDATION_TARGETS)
                  for part in range(VALIDATION_PARTITIONS)
                  for window in range(VALIDATION_WINDOWS_PER_PARTITION)]
     metadata = healing._window_metadata(validation, positions, "validation")
@@ -114,9 +132,10 @@ def select_corpus(train_rows, validation_rows, tokenizer):
     return calibration, validation, metadata
 
 
-def load_corpus(tokenizer, cache_dir):
+def load_corpus(tokenizer, cache_dir, *, activation_study=False):
     return select_corpus(extended._read_rows("train", cache_dir),
-                         extended._read_rows("validation", cache_dir), tokenizer)
+                         extended._read_rows("validation", cache_dir), tokenizer,
+                         activation_study=activation_study)
 
 
 def _vector_fitter(mode: Mode):
@@ -127,6 +146,12 @@ def _vector_fitter(mode: Mode):
     if mode.kind == "hybrid":
         from tensorforge.quantized_correction import fit_quantized_correction
         return fit_quantized_correction
+    if mode.kind == "act_vq":
+        from tensorforge.activation_codebook import pack_activation_codebook
+        return pack_activation_codebook
+    if mode.kind == "act_hybrid":
+        from tensorforge.activation_codebook import fit_activation_quantized_correction
+        return fit_activation_quantized_correction
     raise ValueError("not a vector-codebook mode")
 
 
@@ -138,7 +163,7 @@ def build_variant(name: str, original, capture=None):
         if capture is None:
             raise ValueError("QR requires train-only calibration")
         return final._make_compact(*final._qr_pair(original, capture, RANK, RIDGE), original)
-    if mode.kind not in ("vq", "hybrid"):
+    if mode.kind not in ("vq", "hybrid", "act_vq", "act_hybrid"):
         raise ValueError("original FP32 is not an expert replacement")
     matrices = (original.gate_up_proj.detach(), original.down_proj.detach())
     kwargs = dict(VQ_COMMON, block_size=mode.block_size, stages=mode.stages)
@@ -147,9 +172,11 @@ def build_variant(name: str, original, capture=None):
         encoded = [fitter(matrix, **kwargs) for matrix in matrices]
     else:
         if capture is None:
-            raise ValueError("hybrid requires train-only calibration")
-        kwargs.update(rank=RANK, group_size=wiki.GROUP_SIZE, order=mode.order, ridge=RIDGE,
-                      quant_group_size=wiki.QGROUP, orthonormalize=True)
+            raise ValueError("activation-sensitive or hybrid mode requires train-only calibration")
+        kwargs.update(ridge=RIDGE)
+        if mode.kind in ("hybrid", "act_hybrid"):
+            kwargs.update(rank=RANK, group_size=wiki.GROUP_SIZE, order=mode.order,
+                          quant_group_size=wiki.QGROUP, orthonormalize=True)
         encoded = [fitter(matrix, calibration=samples, **kwargs)
                    for matrix, samples in zip(matrices, capture.inputs(), strict=True)]
     if any(tuple(item.shape) != tuple(matrix.shape) for item, matrix in zip(encoded, matrices, strict=True)):
@@ -237,6 +264,34 @@ def timing_issues(timing, repeats):
     return issues
 
 
+def record_matched_activation_pairs(report):
+    """Record same-rate comparisons only once both matched variants finish."""
+    pairs = report["matched_activation_pairs"]
+    configs = report["configs"]
+    keys = ("expert_payload_bytes_independent", "full_model_payload_bytes",
+            "expert_serialized_bytes", "full_model_weight_files_bytes")
+    for active, baseline in ACTIVATION_PAIRS.items():
+        if active in pairs or active not in configs or baseline not in configs:
+            continue
+        ordinary, activated = configs[baseline], configs[active]
+        baseline_bytes = {key: ordinary[key] for key in keys}
+        activation_bytes = {key: activated[key] for key in keys}
+        matched = baseline_bytes == activation_bytes
+        q1, q2 = ordinary["quality_vs_fp32_teacher"], activated["quality_vs_fp32_teacher"]
+        pairs[active] = {
+            "baseline": baseline,
+            "baseline_bytes": baseline_bytes,
+            "activation_bytes": activation_bytes,
+            "matched_payload_and_serialized_bytes": matched,
+            "activation_minus_baseline_quality": {
+                key: q2[key] - q1[key] for key in
+                ("nll", "perplexity", "kl_teacher_mean", "top1_teacher_agreement")
+            },
+        }
+        if not matched:
+            report["failures"].append(f"{active}: actual weight bytes differ from matched mode {baseline}")
+
+
 def measure_variant(name, model, teacher, validation, prompt, nonexperts, raw_experts,
                     compacts, fit_seconds, rss_samples, report, args):
     if name in ("fp32", "identity_custom"):
@@ -268,6 +323,8 @@ def measure_variant(name, model, teacher, validation, prompt, nonexperts, raw_ex
     for issue in timing_issues(timing, args.repeats):
         report["failures"].append(f"{name} timing: {issue}")
     report["configs"][name] = entry
+    if args.activation_study:
+        record_matched_activation_pairs(report)
     activation._write_report(args.out, report)
     print(name, "PPL", quality["perplexity"], "expert bytes", expert["expert_payload_bytes_independent"],
           "fit_seconds", round(fit_seconds, 2), flush=True)
@@ -287,7 +344,8 @@ def run(args):
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     tokenizer = AutoTokenizer.from_pretrained(snapshot, local_files_only=True, trust_remote_code=False)
-    calibration, validation, evaluation_meta = load_corpus(tokenizer, args.cache_dir)
+    calibration, validation, evaluation_meta = load_corpus(tokenizer, args.cache_dir,
+                                                            activation_study=args.activation_study)
     if calibration.token_sha256 != extended.CALIBRATION_SHA256:
         raise ValueError("pinned train calibration token hash changed")
     model = AutoModelForCausalLM.from_pretrained(
@@ -326,6 +384,14 @@ def run(args):
         ],
     }
 
+    if args.activation_study:
+        report["scope"] = "exploratory activation-sensitive VQ on new offset-validation CPU model evaluation"
+        report["settings"]["activation_study"] = {
+            "validation_start": ACTIVATION_VALIDATION_START,
+            "matched_modes": {active: ordinary for active, ordinary in ACTIVATION_PAIRS.items() if active in args.modes},
+        }
+        report["matched_activation_pairs"] = {}
+
     def restore():
         for slot, original in zip(slots, originals, strict=True):
             slot.experts = original
@@ -334,7 +400,7 @@ def run(args):
         measure_variant("fp32", model, teacher, validation, prompt, nonexperts, raw_experts,
                         None, 0.0, [base.rss_bytes()], report, args)
         captures = None
-        if any(MODES[name].kind in ("qr", "hybrid") for name in args.modes):
+        if any(MODES[name].kind in ("qr", "hybrid", "act_vq", "act_hybrid") for name in args.modes):
             started = time.perf_counter()
             captures = activation.capture_model(model, originals, calibration.windows, cap=wiki.CAP, seed=1701)
             report["calibration_coverage"] = activation.coverage_summary(captures, wiki.CAP)
@@ -386,13 +452,21 @@ def main(argv=None):
     parser.add_argument("--threads", type=int, choices=(1, 2), default=2)
     parser.add_argument("--model-cache", type=Path, default=ROOT / ".cache/huggingface")
     parser.add_argument("--cache-dir", type=Path, default=ROOT / ".cache/wikitext")
-    parser.add_argument("--out", type=Path, default=ROOT / "results/benchmark_vector_correction_cpu.json")
-    parser.add_argument("--modes", type=select_modes, default=list(CORE_MODES), help="comma-separated fixed modes; baseline controls always included")
+    parser.add_argument("--activation-study", action="store_true", help="fixed activated variants on new validation offsets")
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--modes", type=select_modes, help="comma-separated fixed modes; baseline controls and matched activation pairs always included")
     parser.add_argument("--warmup", type=int, default=1)
     parser.add_argument("--repeats", type=int, choices=(1, 2, 3), default=3)
     args = parser.parse_args(argv)
     if not args.approve_load or args.warmup < 0:
         parser.error("--approve-load and nonnegative warmup required")
+    if args.modes is None:
+        args.modes = list(ACTIVATION_MODES if args.activation_study else CORE_MODES)
+    if not args.activation_study and any(name in ACTIVATION_PAIRS for name in args.modes):
+        parser.error("activation-sensitive modes require --activation-study for fresh validation offsets")
+    if args.out is None:
+        filename = "benchmark_vector_correction_activation_cpu.json" if args.activation_study else "benchmark_vector_correction_cpu.json"
+        args.out = ROOT / "results" / filename
     args.out = args.out.resolve()
     if not args.out.is_relative_to(ROOT / "results") or args.out.suffix != ".json" or args.out.exists():
         parser.error("--out must be a new JSON path inside project results")

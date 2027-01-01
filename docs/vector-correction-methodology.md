@@ -135,6 +135,59 @@ path. No model or dataset download takes place. Keep all reports, including
 partial failures, and compare the fixed predeclared configurations rather
 than using validation to adjust their settings silently.
 
+## Activation-sensitive matched-rate study
+
+The second experiment learns vector dictionaries with a diagonal approximation
+of the input activation covariance. For expert `e` and input coordinate `j`,
+let `d_ej = E[X_ej²] / mean_j(E[X_ej²]) + 0.01`. For a normalized block with
+value `v_j`, stored FP16 row-group scale `s_j` and candidate codeword `c_j`, its
+weighted distance is `sum_j s_j² d_ej (v_j - c_j)²`. Padding receives zero
+importance. Missing, empty or zero activation samples use unit importance. If
+all experts lack activation data, the existing weight-space VQ encoder is used
+exactly. We learn weighted per-coordinate centroid means, assign indices
+against the actual stored FP16 dictionary, and retain the zero codeword as a
+fallback. The trained dictionary has the same storage and runtime fields as
+ordinary VQ. The diagonal proxy omits cross-coordinate activation covariance.
+This draws on the activation-aware objective explored in AQLM and LQER, with an
+independently authored reference fitting procedure.
+
+This study uses fresh validation offsets 1,027 and 1,155 in each of the same
+four partitions. The earlier vector-codebook evaluation consumed offsets
+770–1,026 inclusive, so these windows are position-disjoint. The calibration
+remains the authenticated 8,192 train tokens and the fixed paired reservoir.
+The report records the new validation hash and 1,024 prediction targets.
+The previous official locked test evaluation remains separate and these runs
+do not access its test artifact.
+
+The `--activation-study` flag selects the fresh validation offsets and a fixed
+set of nine configurations: FP32 original, identity control, groupwise INT4,
+and three pairs of weight-space and activation-sensitive VQ.
+
+| Weight-space baseline | Activation-sensitive variant |
+|---|---|
+| `vq1x4` | `act_vq1x4` |
+| `hybrid_base_first_vq1x8` | `act_hybrid_base_first_vq1x8` |
+| `hybrid_base_first_vq1x4` | `act_hybrid_base_first_vq1x4` |
+
+Both modes in each hybrid pair use the same train-calibrated shared-factor
+method with rank 128. Only the VQ dictionary-fitting objective changes. The
+experiment uses the fixed seed, dictionary size, scale group, sample count,
+iterations and factor settings stated above. Actual independent packed expert
+payload, full-model payload and the measured serialized sizes must match their
+paired baseline. The report records both byte counts, quality deltas and a
+failure if storage differs. CPU throughput and fit durations are measured
+separately for every configuration.
+
+```powershell
+py -3.13 -B -m benchmarks.benchmark_vector_correction --approve-load --activation-study --threads 2 --repeats 3 --out results/benchmark_vector_correction_activation_cpu.json
+```
+
+The existing CLI without `--activation-study` retains its original eight-mode
+default and earlier validation offsets. Activated modes are accepted only
+with the new flag. Explicit `--modes` subsets automatically include the three
+required baseline controls and each selected activated mode's matching
+weight-space baseline.
+
 ## Measurement scope
 
 Quality is measured on identical next-token targets with perplexity, NLL,

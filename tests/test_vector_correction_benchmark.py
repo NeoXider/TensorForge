@@ -194,3 +194,105 @@ def test_real_vector_and_hybrid_codec_integration_tiny():
         assert record["expert_serialized_bytes"] > record["expert_payload_bytes_independent"]
         if name.startswith("hybrid"):
             assert record["expert_base_payload_bytes"] + record["expert_correction_payload_bytes"] == record["expert_payload_bytes_independent"]
+
+
+def test_activation_study_fresh_positions_are_disjoint_and_reproducible():
+    train, validation = rows(8, 1024), rows(4, 1400, 100000)
+    original = bench.select_corpus(train, validation, Tokenizer())
+    calibration, windows, metadata = bench.select_corpus(train, validation, Tokenizer(), activation_study=True)
+    assert calibration.token_sha256 == original[0].token_sha256
+    assert metadata["prediction_targets"] == 1024
+    assert metadata["window_indices"] == [(part, at) for part in range(4) for at in (1027, 1155)]
+    assert metadata["window_ids_sha256"] != original[2]["window_ids_sha256"]
+    assert all(tuple(window.shape) == (1, 129) for window in windows)
+    for part in range(4):
+        previous_end = original[2]["window_indices"][part * 2 + 1][1] + 128
+        assert previous_end == 1026
+        assert windows[part * 2][0, 0].item() == 100000 + 2000 * part + 1027
+        assert windows[part * 2][0, -1].item() == windows[part * 2 + 1][0, 0].item()
+    repeated = bench.select_corpus(train, validation, Tokenizer(), activation_study=True)
+    assert repeated[2]["window_ids_sha256"] == metadata["window_ids_sha256"]
+
+
+def test_activation_study_cli_and_paired_selection(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(bench, "ROOT", tmp_path)
+    monkeypatch.setattr(bench, "run", lambda args: calls.append(args) or 0)
+    assert bench.main(["--approve-load"]) == 0
+    assert calls[-1].modes == list(bench.CORE_MODES) and not calls[-1].activation_study
+    assert calls[-1].out.name == "benchmark_vector_correction_cpu.json"
+    assert bench.main(["--approve-load", "--activation-study"]) == 0
+    assert calls[-1].modes == list(bench.ACTIVATION_MODES) and calls[-1].activation_study
+    assert calls[-1].out.name == "benchmark_vector_correction_activation_cpu.json"
+    with pytest.raises(SystemExit) as exc:
+        bench.main(["--approve-load", "--modes", "act_vq1x4"])
+    assert exc.value.code == 2 and len(calls) == 2
+    assert bench.main(["--approve-load", "--activation-study", "--modes", "act_hybrid_base_first_vq1x4"]) == 0
+    assert calls[-1].modes == [*bench.REQUIRED_MODES, "hybrid_base_first_vq1x4", "act_hybrid_base_first_vq1x4"]
+    assert bench.mode_settings("act_vq1x4")["ridge"] == 0.01
+    assert bench.mode_settings("act_vq1x4")["codebook_objective"].startswith("diagonal")
+    settings = bench.mode_settings("act_hybrid_base_first_vq1x8")
+    for key in ("block_size", "scale_group_size", "codebook_size", "seed", "iterations", "rank", "group_size"):
+        assert settings[key] == bench.mode_settings("hybrid_base_first_vq1x8")[key]
+
+
+def test_activation_study_loader_does_not_read_prior_test(monkeypatch, tmp_path):
+    calls = []
+
+    def read(split, cache_dir):
+        calls.append((split, cache_dir))
+        return rows(8, 1024) if split == "train" else rows(4, 1400)
+
+    monkeypatch.setattr(bench.extended, "_read_rows", read)
+    _, _, metadata = bench.load_corpus(Tokenizer(), tmp_path, activation_study=True)
+    assert calls == [("train", tmp_path), ("validation", tmp_path)]
+    assert metadata["window_indices"][0] == (0, 1027)
+
+
+def test_activation_modes_actual_small_codec_and_exact_pair_bytes():
+    original = Original()
+    rng = torch.Generator().manual_seed(7)
+    samples = ([torch.randn(12, 8, generator=rng) for _ in range(4)],
+               [torch.randn(12, 6, generator=rng) for _ in range(4)])
+    capture = type("Capture", (), {"inputs": lambda _: samples})()
+    x = torch.randn(4, 8, generator=rng)
+    routes = torch.tensor([[2, 0], [1, 0], [2, 1], [1, 0]])
+    weights = torch.softmax(torch.randn(4, 2, generator=rng), dim=-1)
+    raw = bench.raw_expert_accounting([original])
+    for activated, ordinary in bench.ACTIVATION_PAIRS.items():
+        compact = bench.build_variant(activated, original, capture)
+        baseline = bench.build_variant(ordinary, original, capture)
+        dense = bench.base.CompactExperts(original.act_fn, "identity",
+                                           gate_up=torch.stack([compact.basis_gate.expert_weight(i) for i in range(4)]),
+                                           down=torch.stack([compact.basis_down.expert_weight(i) for i in range(4)]))
+        torch.testing.assert_close(compact(x, routes, weights), dense(x, routes, weights), rtol=3e-4, atol=3e-5)
+        record = bench.encoded_accounting([compact], raw["original_elements"])
+        reference = bench.encoded_accounting([baseline], raw["original_elements"])
+        assert record["expert_payload_bytes_independent"] == reference["expert_payload_bytes_independent"]
+        assert record["expert_serialized_bytes"] == reference["expert_serialized_bytes"]
+        with pytest.raises(ValueError, match="train-only calibration"):
+            bench.build_variant(activated, original)
+
+
+def test_matched_pair_report_waits_for_both_and_fails_mismatch():
+    active = "act_vq1x4"
+    ordinary = bench.ACTIVATION_PAIRS[active]
+    q = {"nll": 2.0, "perplexity": 7.4, "kl_teacher_mean": 0.1, "top1_teacher_agreement": 0.9}
+    baseline = {"expert_payload_bytes_independent": 100, "full_model_payload_bytes": 200,
+                "expert_serialized_bytes": 110, "full_model_weight_files_bytes": 220,
+                "quality_vs_fp32_teacher": q}
+    other = dict(baseline, quality_vs_fp32_teacher=dict(q, nll=1.5))
+    report = {"matched_activation_pairs": {}, "configs": {ordinary: baseline}, "failures": []}
+    bench.record_matched_activation_pairs(report)
+    assert report["matched_activation_pairs"] == {}
+    report["configs"][active] = other
+    bench.record_matched_activation_pairs(report)
+    pair = report["matched_activation_pairs"][active]
+    assert pair["matched_payload_and_serialized_bytes"]
+    assert pair["activation_minus_baseline_quality"]["nll"] == -0.5
+    assert report["failures"] == []
+    bad = {"matched_activation_pairs": {}, "configs": {ordinary: baseline, active: dict(other, expert_serialized_bytes=111)}, "failures": []}
+    bench.record_matched_activation_pairs(bad)
+    bench.record_matched_activation_pairs(bad)
+    assert not bad["matched_activation_pairs"][active]["matched_payload_and_serialized_bytes"]
+    assert len(bad["failures"]) == 1
