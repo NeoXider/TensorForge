@@ -26,27 +26,65 @@ installation.
 Windows with Visual Studio 2022 (PowerShell)
 
 ```powershell
-cmake -S native -B .cache/native-lookup -G "Visual Studio 17 2022" -A x64
-cmake --build .cache/native-lookup --config Release --parallel 2
-$env:TENSORFORGE_NATIVE_LOOKUP = (Resolve-Path .cache/native-lookup/Release/tensorforge_native_lookup.dll).Path
+cmake -S native -B .cache/native-lookup-indexed -G "Visual Studio 17 2022" -A x64
+cmake --build .cache/native-lookup-indexed --config Release --parallel 2
+$env:TENSORFORGE_NATIVE_LOOKUP = (Resolve-Path .cache/native-lookup-indexed/Release/tensorforge_native_lookup.dll).Path
 $env:OMP_NUM_THREADS = "2"
 $env:MKL_NUM_THREADS = "2"
-py -3.13 -m pytest -q tests/test_native_lookup.py tests/test_native_int4.py tests/test_codebook_lookup.py tests/test_native_model.py
+py -3.13 -m pytest -q tests/test_native_lookup.py tests/test_native_indexed_scale_lookup.py tests/test_native_int4.py tests/test_codebook_lookup.py tests/test_native_model.py
 ```
 
 Linux
 
 ```bash
-cmake -S native -B .cache/native-lookup -DCMAKE_BUILD_TYPE=Release
-cmake --build .cache/native-lookup --parallel 2
-export TENSORFORGE_NATIVE_LOOKUP="$PWD/.cache/native-lookup/libtensorforge_native_lookup.so"
-OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 python -m pytest -q tests/test_native_lookup.py tests/test_native_int4.py tests/test_codebook_lookup.py tests/test_native_model.py
+cmake -S native -B .cache/native-lookup-indexed -DCMAKE_BUILD_TYPE=Release
+cmake --build .cache/native-lookup-indexed --parallel 2
+export TENSORFORGE_NATIVE_LOOKUP="$PWD/.cache/native-lookup-indexed/libtensorforge_native_lookup.so"
+OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 python -m pytest -q tests/test_native_lookup.py tests/test_native_indexed_scale_lookup.py tests/test_native_int4.py tests/test_codebook_lookup.py tests/test_native_model.py
 ```
 
 Only load trusted machine code from an explicitly selected path. The Python
 wrapper checks the native C ABI version and required exports. Tests requiring
 the actual native library skip unless `TENSORFORGE_NATIVE_LOOKUP` is set.
 
+## Direct indexed-scale lookup (optional ABI1 export)
+
+The optional `tf_lookup_indexed_fp32` export decodes bit-packed scale IDs
+inside the C++ kernel. It uses the same FP32 token LUT and accumulation as
+the ordinary ABI1 lookup. The shared FP16 scale table and packed ID bytes
+stay compressed in storage. A call reads the selected expert's logical
+scale interval into the existing FP32 scale scratch, including intervals
+that start at non-byte-aligned offsets and zero-bit constant scales. The
+wrapper does not construct a Python `selected_vector_view` or materialize
+FP16 scales before the native operation.
+
+```python
+from tensorforge.indexed_scale_codebook import IndexedScaleVectorCodebook, pack_indexed_scales
+from tensorforge.native_lookup import NativeLookup, native_indexed_workspace_bytes
+
+native = NativeLookup(".cache/native-lookup-indexed/Release/tensorforge_native_lookup.dll")
+indexed = pack_indexed_scales(codec)
+if isinstance(indexed, IndexedScaleVectorCodebook) and native.supports_indexed_scales:
+    y = native.apply_indexed(indexed, expert_idx, x, fallback=False)
+    workspace = native_indexed_workspace_bytes(indexed, expert_idx, x)
+```
+
+`supports_indexed_scales` indicates whether the loaded trusted ABI1 library
+provides the optional indexed export. Earlier ABI1 builds continue to support
+ordinary `NativeLookup.apply`. Strict indexed calls require the new symbol;
+`fallback=True` uses the indexed codec's reference operator for declared
+unsupported, resource-limit or numerical-range cases. Malformed packed IDs,
+noncanonical bit width, table values, capacity/offset errors and tail padding
+are rejected. A new build directory keeps previous binary receipts intact.
+
+Workspace accounting includes the normal FP32 transposed dictionary, selected
+FP32 scales and one-token LUT, a 4 KiB fixed scale-table validation bitmap,
+and any required contiguous copies of selected VQ codes, packed scale IDs,
+scale table, dictionary or input. The component sum bounds explicit scratch;
+it is not a measured peak RSS. Contiguous indexed payloads need no Python
+scale copy. The underlying indexed representation preserves the actual FP16
+scale values; native indexed and ordinary native execution share the same
+floating accumulation.
 ## Reproduce projection and model timings
 
 Use the verified local TinyMoE checkpoint and pinned WikiText-2 train and

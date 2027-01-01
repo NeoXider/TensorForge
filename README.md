@@ -4,7 +4,7 @@
 
 TensorForge investigates shared tensor bases, low-rank reconstruction and expert-specific corrections for structural neural-weight compression and compact execution on consumer hardware.
 
-The first target is mixture-of-experts (MoE) compression without deleting experts. Rank **128** is the initial factorization target. A 13–20 GB Mistral 5 Nano is a research hypothesis, with quality, memory and throughput measured against the original model and ordinary packed INT4.
+The first target is mixture-of-experts (MoE) compression without deleting experts. Rank **128** is the initial factorization target. A 13–20 GB Mistral 5 Nano is a research hypothesis, with quality, memory and throughput measured against the original model and ordinary quantized baselines. The initial full-model quality target is at least **70% of the source model's score on matched held-out tasks**, with 90–100% the research ambition.
 
 ## Research mission and orchestration
 
@@ -111,11 +111,24 @@ A second independently fetched group from the last main routed Nano layer (layer
 
 A [lossless audit of both cached MXFP4 groups](results/benchmark_nano_mxfp4_lossless_cpu.json) compressed 106.96 MB of original packed archives to 98.91 MB with zlib and verified exact SHA-256 restoration. The derived VQ group64 FP16 scales have only 43/7 unique values in layer 5 and 23/12 in layer 66. Exact indexed scale storage would save about 2.26 MB per paired group (71.9% of its scale bytes), leaving an arithmetic **19.54 GB** text-weight estimate for oriented VQ8/VQ8 if that pattern holds throughout Nano. This is additional lossless scale storage within a lossy weight representation. [Audit methodology](docs/mxfp4-lossless-methodology.md).
 
+The [measured lossless indexed-scale packing comparison](results/benchmark_nano_scale_packing_cpu.json) now confirms the scale savings on actual fitted VQ8/VQ8 hybrid banks from both Nano groups. Each paired payload fell from 17,965,056 bytes to 15,704,164 (layer 5) or 15,704,134 (layer 66), with bitwise-identical reconstructed weights, reference projections and native outputs after roundtrip. The extrapolated text-weight arithmetic is 21.56 → 19.54 GB; its local source-relative weight SSE remains 0.313–0.333. The historical native selected-expert scale-view path was 2.55–3.28× slower at batch 1 and 1.23–1.33× slower at batch 8 than the identical ordinary native hybrid. These are measured projection-slice results, not a full Nano quality, VRAM or generation benchmark. [Scale-packing methodology and direct indexed native reproduction](docs/nano-scale-packing-methodology.md).
+
+The [direct indexed native evaluation](results/benchmark_nano_scale_packing_fused_cpu.json) completed all four fitted projection banks with bitwise parity against ordinary native and selected-view native outputs. Direct indexed execution was 2.10–2.79× faster than its matched selected-view path at batch 1; its median time was 1.073–1.214× the ordinary native kernel at batch 1 and 0.971–1.123× at batch 8. The native kernel eliminates the 98,304-byte Python FP16 selected-scale view per expert call, and introduces a 4,096-byte table-validation bitmap. The exact packed bytes and hypothetical text-weight estimate of 19.5377 GB are unchanged. [Detailed timings](docs/nano-scale-packing-methodology.md#completed-direct-indexed-native-measurements).
 A fresh TinyMoE full-model validation study tested activation-aware output factors on gate/up and input factors on down. Ordinary input-side VQ16 + rank128 used 34.37 MB / PPL 325.59; the oriented VQ8/VQ16 mix used 32.58 MB / PPL 315.37, and oriented VQ8/VQ8 used 34.01 MB / PPL 281.85. Full INT4 scored 219.75 at 53.16 MB. These fixed-rate variants retain the expert IDs and requested rank 128; further recovery is necessary for the fidelity target. [Full-weight orientation experiment](results/benchmark_oriented_full_weight_cpu.json).
 
-Fixed-byte QAT now supports both orientations, with 128 or 256 predeclared train updates on streamed FP32 teacher targets. The harness can also recover an explicitly supplied, independently verified adaptive allocation plan. [Oriented QAT methodology](docs/hybrid-healing-methodology.md). Real oriented QAT measurements are pending.
+Fixed-byte QAT supports both orientations, streamed FP32 teacher targets, and an explicitly supplied, independently verified adaptive allocation plan. [Oriented QAT methodology](docs/hybrid-healing-methodology.md).
+
+The [real GGUF slice comparison](results/benchmark_nano_gguf_slice_cpu.json) reads a complete 37.21 GB mixed-quantization GSQ IQ3_XXS Nano file through bounded expert rows. The indexed VQ8 + rank128 paired payloads were 17,297,840 bytes (layer 3) and 17,188,722 bytes (layer 37), giving arithmetic text-weight estimates of 19.95 GB and 19.85 GB with the actual 4,451,637,820-byte nonrouted tensor remainder. Source-relative weight SSE was 0.327–0.342 for the hybrid and 0.0135–0.0186 for newly packed groupwise INT4. The matched direct-indexed native hybrid was 1.43–2.07× faster than native INT4 at batch 1 and 1.69–2.72× at batch 8. These are local matrix projections on selected decoded GGUF weights; complete conversion, runnable model integration and language quality remain unverified. [GGUF row source](docs/gguf-row-source.md) · [GGUF slice methodology](docs/nano-gguf-slice-methodology.md).
+
+The [first physical GGUF overlay](results/benchmark_nano_gguf_overlay_cpu.json) stores the two layer-3 projection groups with all 16 selected experts, 17,297,840 bytes of codec tensors and 36,875,877 serialized bytes including the exact original GGUF header. The stored archive's selected projections matched its loaded codecs bitwise, and explicit resume verified the completed artifact without re-fitting. The portable [GGUF model container](docs/gguf-model-archive.md) supports resumable full conversion with exact nonrouted raw tensors; integration into a full Nano inference engine remains a separate milestone.
+
+Published size baselines include Xylolabs IQ1_S at 21.53 GB and IQ1_M at 24.74 GB, and ISTA-DASLab GSQ-RCO IQ2_XXS at 28.14 GB (2.25 bpw). The 19.85–19.95 GB structural estimate is below these complete GGUF file sizes; a matched full-model accuracy test is still required. [Xylolabs quantizations](https://huggingface.co/Xylolabs/NemoChonk-Nano-95B-A7B-Preview-GGUF) · [ISTA-DASLab GSQ-RCO](https://huggingface.co/ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF).
+
+The [matched extreme-rate overlay comparison](results/benchmark_gguf_group_archive_cpu.json) retains rank128 and groups of 16 experts while widening the scale group to 256 input coordinates. VQ32 stored 6,035,736 bytes for the real paired group (9.86 GB extrapolated); VQ64 stored 4,495,640 bytes (8.48 GB extrapolated). The measured source-relative weight SSE rose to 0.765–0.772 and 0.872–0.877 respectively, compared with 0.336–0.342 for VQ8. Both compact native operators remained faster than the matched native INT4 projection, but the error motivates fixed-budget recovery rather than claiming usable full-model quality. [Methodology](docs/gguf-group-rate-methodology.md).
 
 An [actual adaptive orientation experiment](results/benchmark_adaptive_oriented_streamed_cpu.json) allocates per-layer VQ rates using model-level teacher KL measured on independent train probes, under the uniform mixed variant's exact byte and D8-unit ceilings. On new validation, uniform VQ8/VQ16 used 32.58 MB / PPL 293.03, the additive allocator used 32.29 MB / PPL 280.04, and joint train-only refinement used 32.14 MB / PPL 278.18 (full INT4: 53.16 MB / PPL 201.97). The selected plan retains ten D8 projection units, corresponding to the same hypothetical 18.75 GB Nano text budget. Streamed capture limited resident calibration payload to 28.34 MB rather than 264.31 MB. [Methodology](docs/adaptive-oriented-methodology.md).
+
+The [completed adaptive GPU QAT experiment](results/benchmark_hybrid_healing_adaptive_256_cuda_train.json) used the frozen allocation and 256 train-only Adam updates on an RTX 3090. On the fixed 1,024-target validation corpus, PPL improved from 319.569 to **294.201**, teacher KL from 0.49345 to 0.35079, and top-1 agreement from 58.50% to 63.38%. The ordinary packed initial and healed checkpoints both used exactly **32,137,728 bytes** of full weight payload. FP32 scored PPL 231.396, and full INT4 reached 241.6499 at 53,162,496 bytes. CUDA updates took 615.52 s (641.28 s including fixed train probes); validation and export ran on CPU. The exact scale-index audit of VQ base tensors reduced 9,265,152 bytes to 8,634,478 before healing and to 8,634,758 afterward. These are TinyMoE weight, training and validation results; full Nano fidelity and generation remain research milestones. [CUDA reproduction](docs/hybrid-healing-methodology.md#completed-adaptive-cuda-recovery).
 
 ### Native CPU lookup pilot
 
@@ -132,7 +145,7 @@ In the [complete TinyMoE runtime evaluation](results/benchmark_native_model_fact
 
 - [Nonlinear mixed bases](docs/mixture-basis.md): on one real projection bank, two compact bases lowered normalized weight SSE from 0.6142 (shared rank128) to 0.3391 at 940096 bytes vs 313344; INT4 achieved 0.0117 at 1253376 bytes. [Raw slice measurement](results/benchmark_mixture_slice_cpu.json).
 
-- [Tensor archive v1/v2/v3](docs/archive-format.md) supports lossless passthrough, packed INT4, input/output shared bases, vector codebooks and both hybrid orientations with lazy tensor and selected-expert linear access.
+- [Tensor archive v1–v4](docs/archive-format.md) supports lossless passthrough, packed INT4, input/output shared bases, vector codebooks and both hybrid orientations with lazy tensor and selected-expert linear access. Version 4 adds opt-in exact indexed scales.
 
 - [Private two-bit residual corrections](docs/residual-method.md) preserve expert identities and are available for the next matched-budget ablation.
 - [CUDA setup and Granite MoE benchmark](docs/cuda-setup.md) cover the pinned 1.3B checkpoint, adapter and repeatable GPU commands.
@@ -144,8 +157,10 @@ In the [complete TinyMoE runtime evaluation](results/benchmark_native_model_fact
 | Reference codec | Deterministic reconstruction, exact stored-byte accounting, numerical fixture tests |
 | Trained small MoE | Pinned checkpoint, held-out quality and throughput comparisons |
 | Adaptive compression | Rank and group-size sweep with fixed size/quality constraints |
-| GPU execution | Measured memory and speed with compact operators |
-| Larger checkpoints | Reproducible evaluations of Qwen-class MoE and Mistral 5 Nano |
+| GPU recovery and execution | Reproduce fixed-byte GPU QAT, then measure packed inference memory and speed with compact operators |
+| Nano text weights at approximately 19 GB | Convert all routed groups, verify actual stored bytes and held-out model quality |
+| GGUF and full-model runtime | Implement the compact representation in the GGUF/runtime path, then measure generation speed and VRAM against the ordinary baseline |
+| Larger checkpoints | Reproducible evaluations of Qwen-class MoE and full Mistral 5 Nano |
 
 ## Local development
 
@@ -157,6 +172,8 @@ python -m venv .venv
 python -m pip install -e ".[eval,test]"
 python -m pytest -q
 ```
+
+Keep disposable experiment scratch and build artifacts in the ignored local `temp/` directory, and keep model caches in the ignored logical `.cache/` paths.
 
 The reference codec lives in `tensorforge/`. Model-level and matrix-level benchmark scripts live in `benchmarks/`. Run their `--help` for current options. CPU results are valid with the device stated explicitly. GPU experiments should use available memory while leaving existing applications and servers undisturbed.
 

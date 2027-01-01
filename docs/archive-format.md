@@ -1,4 +1,4 @@
-# TensorForge structural archive format (v1, v2 and v3)
+# TensorForge structural archive format (v1, v2, v3 and v4)
 
 `tensorforge/archive.py` defines a versioned, architecture-independent container
 for named tensors. It is a **structural converter and lazy tensor/linear
@@ -41,10 +41,14 @@ Archives using only raw, INT4 and shared-basis rules retain the original
 version 1 layout. An archive requested with an input-side vector codebook or
 hybrid rule uses version 2, including archives whose new rules select only
 raw fallbacks. Any output-oriented rule selects version 3, including raw-only
-fallbacks from that rule. Readers accept all three versions and validate the
+fallbacks from that rule. An indexed-scale opt-in on any vector-codebook or
+hybrid rule selects version 4, including ordinary or raw-only fallbacks.
+Readers accept all four versions and validate the
 representation allowlist for each version, including rule metadata on
 raw-only archives. Version 3 supports mixed output-oriented and existing
-representations. Earlier readers reject version 3.
+representations. Version 4 adds the exact indexed FP16 scale payloads below.
+Earlier readers reject archive versions they do not support. The historical
+`FORMAT_VERSION` constant continues to denote version 2.
 
 ```json
 {
@@ -92,10 +96,13 @@ Representations:
 | `quantized_correction` (v2) | `QuantizedCorrection.save` (`tensorforge-quantized-correction-v1`) | vector codebook and shared-basis fields, plus `order`; `quantize` is true |
 | `output_shared_basis` (v3) | `OutputSharedBasis.save` (`tensorforge-output-shared-basis-v1`) | shared-basis fields, `orientation="output"`, `stored_nbytes` |
 | `output_quantized_correction` (v3) | `OutputQuantizedCorrection.save` (`tensorforge-output-vq-correction-v1`) | vector codebook and shared-basis fields, `orientation="output"`, `order="base-first"`, `stored_nbytes`, `base_nbytes`, `correction_nbytes`; `quantize` is true |
+| `indexed_scale_vector_codebook` (v4) | `IndexedScaleVectorCodebook.save` (`tensorforge-indexed-scale-vector-codebook-v1`) | vector fields, `scale_bits`, `scale_table_count`, `scale_table_nbytes`, `scale_index_nbytes`, `stored_nbytes` |
+| `indexed_scale_correction` (v4) | `IndexedScaleCorrection.save` (`tensorforge-indexed-scale-correction-v1`) | indexed vector fields, shared-basis fields, `orientation="input"`, `order`, `base_nbytes`, `correction_nbytes`; `quantize` is true |
+| `output_indexed_scale_correction` (v4) | `IndexedScaleCorrection.save` (`tensorforge-indexed-scale-correction-v1`) | same hybrid fields, `orientation="output"`, `order="base-first"`; `quantize` is true |
 
 `view_shape` is the 2D `[out,in]` or 3D `[E,out,in]` layout used for
 compression/projection; it equals `shape` unless an explicit reshape was
-requested. Version 3 output codecs record actual stored tensor payload bytes
+requested. Version 3 output codecs and version 4 indexed-scale codecs record actual stored tensor payload bytes
 separately from file bytes. The hybrid records both component sizes. The
 reader validates expected bytes from the stored factor and VQ geometry, then
 checks decoded codec metadata and actual packed bytes on lazy access.
@@ -146,8 +153,47 @@ its actual decoded residual); `order="factor-first"` reverses the fitting
 order. Archive conversion uses weight-space fitting only and needs no
 activation calibration data. The hybrid always stores INT4 factors; the
 `--fp16-factors` option applies to both nonhybrid shared-basis orientations.
-Fit options are recorded in v2/v3 rule metadata, and the actual stored
+Fit options are recorded in v2/v3/v4 rule metadata, and the actual stored
 geometry is recorded in each payload's `details`.
+
+### Exact scale indexing (v4)
+
+Set `index_scales=True` on `vector_codebook`, `quantized_correction` or
+`output_quantized_correction` rules, or use `--index-scales` on the CLI
+alongside a selected vector or hybrid rule. The ordinary codec is fitted
+first. The exact FP16 bit patterns of its VQ scales are then collected into
+a unique dictionary and their indices packed with canonical width
+`(unique_count - 1).bit_length()`. For `N` scale groups, scale storage costs
+`2 * unique_count + ceil(N * scale_bits / 8)` bytes. If this cost is at
+least `2 * N`, the ordinary fitted representation is retained. The original
+codewords, code indices, factor values, factor orientation and decoded
+scale bit patterns remain identical. A successful indexed payload therefore
+uses strictly fewer tensor storage bytes for the same projections; file
+headers can make the measured serialized-size difference smaller.
+
+```python
+pack("weights.safetensors", "indexed", rules=[
+    vector_codebook(r"projection\.weight", block_size=8, index_scales=True),
+    output_quantized_correction(r"experts\.gate_up_proj", dims=3, rank=128,
+                                block_size=8, index_scales=True),
+])
+```
+
+The v4 CLI option applies to all selected vector or hybrid rules:
+
+```text
+python -m tensorforge.archive pack weights.safetensors indexed --output-quantized-correction "experts\.gate_up_proj" --dims3 "experts\.gate_up_proj" --block-size 8 --index-scales
+```
+
+Version 4 records `index_scales` explicitly on every rule and uses the
+first matching rule for validation. The new payload representations require
+an applicable opt-in rule; direct selection of those payload names is not
+a supported rule. If a fit falls back to raw or to the ordinary VQ/hybrid
+payload, the archive still records the opt-in in version 4. Strict manifest
+checks derive the dictionary and packed-index bytes from logical geometry
+and verify actual component storage sizes against the file sizes. Lazy
+payload loading checks the representation, geometry, scale dictionary and
+component metadata against the manifest.
 
 ```python
 from tensorforge.archive import pack, vector_codebook, quantized_correction
@@ -243,6 +289,12 @@ dtypes must agree with the manifest before reconstruction.
 - `output_quantized_correction`: loads namespaced VQ and output factors,
   validates geometry and component bytes, and adds their direct selected
   projections. `read_tensor` can reconstruct the full logical weight bank.
+- `indexed_scale_vector_codebook`: uses the actual indexed FP16 scale
+  dictionary and selected output-row tiles for lazy vector projection.
+- `indexed_scale_correction` and `output_indexed_scale_correction`: load
+  the indexed VQ component and unchanged input/output factors, then apply
+  both selected projections directly. `read_tensor` can reconstruct the
+  full logical weight bank.
 
 `inspect_archive(path)` returns a JSON-serializable manifest summary without
 loading payload tensors. The CLI provides `pack`, `inspect`, and `unpack`.

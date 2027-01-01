@@ -15,6 +15,8 @@ Representations:
   * ``quantized_correction``: vector dictionary plus shared-rank correction.
   * ``output_shared_basis``: output-side shared basis in deployed orientation.
   * ``output_quantized_correction``: VQ plus output-side residual factors.
+  * ``indexed_scale_vector_codebook``: VQ with exact indexed FP16 scales.
+  * ``indexed_scale_correction`` / ``output_indexed_scale_correction``: indexed VQ plus existing input/output factors.
 
 Only JSON and safetensors are read/written; pickle and ``torch.load`` are never
 used. Tied/identical logical tensor names are stored as separate payloads with
@@ -42,6 +44,8 @@ import torch
 import torch.nn.functional as F
 
 from .codec import PackedInt4, SharedBasis, factorize_group, pack_int4
+from .indexed_scale_codebook import IndexedScaleVectorCodebook, pack_indexed_scales
+from .indexed_scale_correction import IndexedScaleCorrection, pack_hybrid_scales
 from .output_basis import (OutputQuantizedCorrection, OutputSharedBasis, factorize_group_output_streamed,
                            fit_output_correction_streamed)
 from .quantized_correction import QuantizedCorrection, fit_quantized_correction
@@ -53,16 +57,20 @@ LEGACY_FORMAT_VERSION = 1
 VECTOR_FORMAT_VERSION = 2
 FORMAT_VERSION = VECTOR_FORMAT_VERSION  # historical public alias for v2
 OUTPUT_FORMAT_VERSION = 3
+INDEXED_SCALE_FORMAT_VERSION = 4
 MANIFEST_NAME = "manifest.json"
 PAYLOADS_DIR = "payloads"
 LEGACY_REPRESENTATIONS = ("raw", "packed_int4", "shared_basis")
 VECTOR_REPRESENTATIONS = ("vector_codebook", "quantized_correction")
 OUTPUT_REPRESENTATIONS = ("output_shared_basis", "output_quantized_correction")
-REPRESENTATIONS = (*LEGACY_REPRESENTATIONS, *VECTOR_REPRESENTATIONS, *OUTPUT_REPRESENTATIONS)
+RULE_REPRESENTATIONS = (*LEGACY_REPRESENTATIONS, *VECTOR_REPRESENTATIONS, *OUTPUT_REPRESENTATIONS)
+INDEXED_SCALE_REPRESENTATIONS = ("indexed_scale_vector_codebook", "indexed_scale_correction", "output_indexed_scale_correction")
+REPRESENTATIONS = (*RULE_REPRESENTATIONS, *INDEXED_SCALE_REPRESENTATIONS)
 VERSION_REPRESENTATIONS = {
     LEGACY_FORMAT_VERSION: LEGACY_REPRESENTATIONS,
     VECTOR_FORMAT_VERSION: (*LEGACY_REPRESENTATIONS, *VECTOR_REPRESENTATIONS),
-    OUTPUT_FORMAT_VERSION: REPRESENTATIONS,
+    OUTPUT_FORMAT_VERSION: RULE_REPRESENTATIONS,
+    INDEXED_SCALE_FORMAT_VERSION: REPRESENTATIONS,
 }
 VECTOR_RULE_REPRESENTATIONS = (*VECTOR_REPRESENTATIONS, "output_quantized_correction")
 DEFAULT_RANK = 128
@@ -284,6 +292,7 @@ class Rule:
     oversample: int = DEFAULT_OUTPUT_OVERSAMPLE
     power_iterations: int = DEFAULT_OUTPUT_POWER_ITERATIONS
     row_chunk: int = DEFAULT_OUTPUT_ROW_CHUNK
+    index_scales: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.pattern, str) or not self.pattern:
@@ -292,8 +301,11 @@ class Rule:
             re.compile(self.pattern)
         except re.error as exc:
             raise ArchiveError(f"invalid rule regex: {exc}") from exc
-        if self.representation not in REPRESENTATIONS[1:]:
+        if self.representation not in RULE_REPRESENTATIONS[1:]:
             raise ArchiveError(f"invalid rule representation: {self.representation!r}")
+        _bool(self.index_scales, "index_scales")
+        if self.index_scales and self.representation not in VECTOR_RULE_REPRESENTATIONS:
+            raise ArchiveError("index_scales requires a vector-codebook or hybrid rule")
         _positive_int(self.rank, "rank")
         _positive_int(self.group_size, "group_size")
         _positive_int(self.quant_group_size, "quant_group_size")
@@ -362,11 +374,13 @@ def vector_codebook(pattern: str, *, block_size: int = DEFAULT_BLOCK_SIZE,
                     codebook_size: int = DEFAULT_CODEBOOK_SIZE, stages: int = DEFAULT_STAGES,
                     seed: int = DEFAULT_VQ_SEED, sample_size: int = DEFAULT_VQ_SAMPLE_SIZE,
                     iterations: int = DEFAULT_VQ_ITERATIONS, chunk_size: int = DEFAULT_VQ_CHUNK_SIZE,
-                    dims: int | None = None, reshape: tuple[int, ...] | None = None) -> Rule:
+                    dims: int | None = None, reshape: tuple[int, ...] | None = None,
+                    index_scales: bool = False) -> Rule:
     """Explicit full-rank vector codebook rule."""
     return Rule(pattern, "vector_codebook", dims=dims, reshape=reshape, block_size=block_size,
                 scale_group_size=scale_group_size, codebook_size=codebook_size, stages=stages,
-                seed=seed, sample_size=sample_size, iterations=iterations, chunk_size=chunk_size)
+                seed=seed, sample_size=sample_size, iterations=iterations, chunk_size=chunk_size,
+                index_scales=index_scales)
 
 
 def quantized_correction(pattern: str, *, rank: int = DEFAULT_RANK,
@@ -376,12 +390,14 @@ def quantized_correction(pattern: str, *, rank: int = DEFAULT_RANK,
                          codebook_size: int = DEFAULT_CODEBOOK_SIZE, stages: int = DEFAULT_STAGES,
                          seed: int = DEFAULT_VQ_SEED, sample_size: int = DEFAULT_VQ_SAMPLE_SIZE,
                          iterations: int = DEFAULT_VQ_ITERATIONS, chunk_size: int = DEFAULT_VQ_CHUNK_SIZE,
-                         dims: int | None = None, reshape: tuple[int, ...] | None = None) -> Rule:
+                         dims: int | None = None, reshape: tuple[int, ...] | None = None,
+                         index_scales: bool = False) -> Rule:
     """Full-rank VQ plus weight-space shared factors; no calibration required."""
     return Rule(pattern, "quantized_correction", rank=rank, group_size=group_size,
                 quant_group_size=quant_group_size, order=order, dims=dims, reshape=reshape,
                 block_size=block_size, scale_group_size=scale_group_size, codebook_size=codebook_size,
-                stages=stages, seed=seed, sample_size=sample_size, iterations=iterations, chunk_size=chunk_size)
+                stages=stages, seed=seed, sample_size=sample_size, iterations=iterations, chunk_size=chunk_size,
+                index_scales=index_scales)
 
 
 def output_rank128(pattern: str, *, rank: int = DEFAULT_RANK, group_size: int = DEFAULT_GROUP_SIZE,
@@ -404,13 +420,15 @@ def output_quantized_correction(pattern: str, *, rank: int = DEFAULT_RANK,
                                 oversample: int = DEFAULT_OUTPUT_OVERSAMPLE,
                                 power_iterations: int = DEFAULT_OUTPUT_POWER_ITERATIONS,
                                 row_chunk: int = DEFAULT_OUTPUT_ROW_CHUNK,
-                                dims: int | None = None, reshape: tuple[int, ...] | None = None) -> Rule:
+                                dims: int | None = None, reshape: tuple[int, ...] | None = None,
+                                index_scales: bool = False) -> Rule:
     """Explicit VQ base plus weight-space output-side residual factors."""
     return Rule(pattern, "output_quantized_correction", rank=rank, group_size=group_size,
                 quant_group_size=quant_group_size, dims=dims, reshape=reshape, block_size=block_size,
                 scale_group_size=scale_group_size, codebook_size=codebook_size, stages=stages,
                 seed=seed, sample_size=sample_size, iterations=iterations, chunk_size=chunk_size,
-                oversample=oversample, power_iterations=power_iterations, row_chunk=row_chunk)
+                oversample=oversample, power_iterations=power_iterations, row_chunk=row_chunk,
+                index_scales=index_scales)
 
 @dataclass(frozen=True)
 class TensorInfo:
@@ -521,9 +539,22 @@ def _shared_details(shared: SharedBasis | OutputSharedBasis) -> dict[str, object
             "quant_group_size": shared.quant_group_size, "actual_ranks": list(shared.ranks)}
 
 
-def _vector_details(vector: VectorCodebook) -> dict[str, object]:
+def _vector_details(vector: VectorCodebook | IndexedScaleVectorCodebook) -> dict[str, object]:
     return {"block_size": vector.block_size, "scale_group_size": vector.scale_group_size,
             "codebook_size": vector.codebook_size, "stages": vector.stages}
+
+
+def _indexed_vector_details(vector: IndexedScaleVectorCodebook) -> dict[str, object]:
+    return {**_vector_details(vector), "scale_bits": vector.scale_bits,
+            "scale_table_count": vector.scale_table.numel(),
+            "scale_table_nbytes": vector.scale_table.numel() * vector.scale_table.element_size(),
+            "scale_index_nbytes": vector.scale_codes.numel() * vector.scale_codes.element_size()}
+
+
+def _indexed_hybrid_details(hybrid: IndexedScaleCorrection) -> dict[str, object]:
+    return {**_indexed_vector_details(hybrid.base), **_shared_details(hybrid.correction),
+            "orientation": hybrid.orientation, "order": hybrid.order, "stored_nbytes": hybrid.nbytes,
+            "base_nbytes": hybrid.base.nbytes, "correction_nbytes": hybrid.correction.nbytes}
 
 
 def _output_options(rule: Rule) -> dict[str, int]:
@@ -534,7 +565,7 @@ def _output_details(shared: OutputSharedBasis) -> dict[str, object]:
     return {**_shared_details(shared), "orientation": "output", "stored_nbytes": shared.nbytes}
 
 
-def _rule_record(rule: Rule) -> dict[str, object]:
+def _rule_record(rule: Rule, *, indexed_schema: bool = False) -> dict[str, object]:
     record = {"pattern": rule.pattern, "representation": rule.representation,
               "rank": rule.rank, "group_size": rule.group_size,
               "quant_group_size": rule.quant_group_size, "quantize": rule.quantize,
@@ -545,6 +576,8 @@ def _rule_record(rule: Rule) -> dict[str, object]:
         record.update(_output_options(rule))
     if rule.representation in ("quantized_correction", "output_quantized_correction"):
         record["order"] = rule.order
+    if indexed_schema:
+        record["index_scales"] = rule.index_scales
     return record
 
 
@@ -576,11 +609,21 @@ def _encode_tensor(
     weights = tensor.detach().reshape(view_shape)
     if rule.representation == "vector_codebook":
         vector = pack_vector_codebook(weights, **_vector_options(rule))
+        if rule.index_scales:
+            indexed = pack_indexed_scales(vector)
+            if isinstance(indexed, IndexedScaleVectorCodebook):
+                return "indexed_scale_vector_codebook", indexed, {
+                    "view_shape": list(view_shape), **_indexed_vector_details(indexed), "stored_nbytes": indexed.nbytes,
+                }
         return "vector_codebook", vector, {"view_shape": list(view_shape), **_vector_details(vector)}
     if rule.representation == "quantized_correction":
         hybrid = fit_quantized_correction(weights, rank=rule.rank, group_size=rule.group_size,
                                           quant_group_size=rule.quant_group_size, order=rule.order,
                                           **_vector_options(rule))
+        if rule.index_scales:
+            indexed = pack_hybrid_scales(hybrid)
+            if isinstance(indexed, IndexedScaleCorrection):
+                return "indexed_scale_correction", indexed, {"view_shape": list(view_shape), **_indexed_hybrid_details(indexed)}
         return "quantized_correction", hybrid, {
             "view_shape": list(view_shape), **_vector_details(hybrid.base),
             **_shared_details(hybrid.correction), "order": hybrid.order,
@@ -594,6 +637,10 @@ def _encode_tensor(
         hybrid = fit_output_correction_streamed(tensor_row_source(weights), rank=rule.rank,
                                                 group_size=rule.group_size, quant_group_size=rule.quant_group_size,
                                                 **{**_vector_options(rule), **_output_options(rule)})
+        if rule.index_scales:
+            indexed = pack_hybrid_scales(hybrid)
+            if isinstance(indexed, IndexedScaleCorrection):
+                return "output_indexed_scale_correction", indexed, {"view_shape": list(view_shape), **_indexed_hybrid_details(indexed)}
         return "output_quantized_correction", hybrid, {
             "view_shape": list(view_shape), **_vector_details(hybrid.base), **_shared_details(hybrid.correction),
             "orientation": "output", "order": hybrid.order, "stored_nbytes": hybrid.nbytes,
@@ -656,6 +703,10 @@ def pack(
                       quant_group_size=quant_group_size, quantize=quantize)
         for rule in rules
     )
+    version = (INDEXED_SCALE_FORMAT_VERSION if any(r.index_scales for r in resolved_rules)
+               else OUTPUT_FORMAT_VERSION if any(r.representation in OUTPUT_REPRESENTATIONS for r in resolved_rules)
+               else VECTOR_FORMAT_VERSION if any(r.representation in VECTOR_REPRESENTATIONS for r in resolved_rules)
+               else LEGACY_FORMAT_VERSION)
     for rule in resolved_rules:
         if rule.reshape is not None:
             _shape(rule.reshape, "reshape")
@@ -713,9 +764,7 @@ def pack(
                 })
         manifest = {
             "format": FORMAT_NAME,
-            "version": (OUTPUT_FORMAT_VERSION if any(r.representation in OUTPUT_REPRESENTATIONS for r in resolved_rules)
-                        else VECTOR_FORMAT_VERSION if any(r.representation in VECTOR_REPRESENTATIONS for r in resolved_rules)
-                        else LEGACY_FORMAT_VERSION),
+            "version": version,
             "source": {"kind": "indexed-dir" if src_path.is_dir() else "safetensors-file"},
             "options": {
                 "rank": rank,
@@ -723,7 +772,7 @@ def pack(
                 "quant_group_size": quant_group_size,
                 "quantize": quantize,
                 "compute_sha256": compute_sha256,
-                "rules": [_rule_record(r) for r in resolved_rules],
+                "rules": [_rule_record(r, indexed_schema=version == INDEXED_SCALE_FORMAT_VERSION) for r in resolved_rules],
             },
             "payloads": payload_records,
             "tensors": tensor_records,
@@ -753,26 +802,29 @@ def pack(
 def _validate_archive_rules(manifest: dict, version: int, allowed: tuple[str, ...]) -> tuple[Rule, ...]:
     options = manifest.get("options")
     records = options.get("rules") if isinstance(options, dict) else None
-    if version != OUTPUT_FORMAT_VERSION:
+    if version not in (OUTPUT_FORMAT_VERSION, INDEXED_SCALE_FORMAT_VERSION):
         # Old manifests remain readable. Still reject a newer rule on a
         # downgraded manifest, even when it produced only raw fallbacks.
         if isinstance(records, list):
             for record in records:
+                if isinstance(record, dict) and "index_scales" in record:
+                    raise ArchiveError("rule index_scales is not allowed by archive version")
                 if (isinstance(record, dict) and record.get("representation") in REPRESENTATIONS
                         and record["representation"] not in allowed):
                     raise ArchiveError("rule representation is not allowed by archive version")
         return ()
     if (not isinstance(options, dict) or set(options) != {"rank", "group_size", "quant_group_size", "quantize",
                                                         "compute_sha256", "rules"} or not isinstance(records, list)):
-        raise ArchiveError("invalid version 3 archive options")
+        raise ArchiveError(f"invalid version {version} archive options")
     for key in ("rank", "group_size", "quant_group_size"):
         _positive_int(options[key], key)
     for key in ("quantize", "compute_sha256"):
         _bool(options[key], key)
     rules = []
     for record in records:
-        if not isinstance(record, dict) or record.get("representation") not in allowed[1:]:
-            raise ArchiveError("invalid version 3 rule representation")
+        if (not isinstance(record, dict) or record.get("representation") not in RULE_REPRESENTATIONS[1:]
+                or record["representation"] not in allowed):
+            raise ArchiveError(f"invalid version {version} rule representation")
         rep = record["representation"]
         fields = {"pattern", "representation", "rank", "group_size", "quant_group_size", "quantize", "dims", "reshape"}
         if rep in VECTOR_RULE_REPRESENTATIONS:
@@ -782,11 +834,15 @@ def _validate_archive_rules(manifest: dict, version: int, allowed: tuple[str, ..
             fields |= {"oversample", "power_iterations", "seed", "row_chunk"}
         if rep in ("quantized_correction", "output_quantized_correction"):
             fields.add("order")
+        if version == INDEXED_SCALE_FORMAT_VERSION:
+            fields.add("index_scales")
         if set(record) != fields:
-            raise ArchiveError("invalid version 3 rule fields")
+            raise ArchiveError(f"invalid version {version} rule fields")
         rules.append(Rule(**record))
-    if not any(rule.representation in OUTPUT_REPRESENTATIONS for rule in rules):
+    if version == OUTPUT_FORMAT_VERSION and not any(rule.representation in OUTPUT_REPRESENTATIONS for rule in rules):
         raise ArchiveError("archive version 3 requires an output-oriented rule")
+    if version == INDEXED_SCALE_FORMAT_VERSION and not any(rule.index_scales for rule in rules):
+        raise ArchiveError("archive version 4 requires an index_scales opt-in rule")
     return tuple(rules)
 
 
@@ -841,6 +897,117 @@ def _validate_output_tensor(rep: str, details: dict, view: tuple[int, ...], rule
     if _positive_int(details["stored_nbytes"], "stored_nbytes") != expected or expected >= payload_size:
         raise ArchiveError(f"output stored bytes do not match geometry or payload size for {name}")
 
+def _validate_v4_ordinary_vector_tensor(rep: str, details: dict, view: tuple[int, ...], rule: Rule | None,
+                                       payload_size: int, name: str) -> None:
+    """Bind ordinary vector payloads in v4 to their effective rule.
+
+    An indexed scale opt-in can legitimately retain the ordinary codec when
+    indexing would not save bytes. Ordinary vector rules can also coexist
+    with indexed rules in version 4. Both must match their first rule and
+    actual geometry, without decoding scales to re-evaluate the fit.
+    """
+    if rule is None or rule.representation != rep:
+        raise ArchiveError(f"ordinary vector representation does not match the first archive rule for {name}")
+    if (len(view) == 3 and rule.dims != 3) or (rule.dims is not None and rule.dims != len(view)):
+        raise ArchiveError(f"ordinary vector view dimensions do not match archive rule for {name}")
+    if rule.reshape is not None and tuple(rule.reshape) != view:
+        raise ArchiveError(f"ordinary vector view reshape does not match archive rule for {name}")
+    for key in ("block_size", "scale_group_size", "codebook_size", "stages"):
+        if details[key] != getattr(rule, key):
+            raise ArchiveError(f"ordinary vector settings do not match archive rule for {name}")
+    experts, out, inp = (1, *view) if len(view) == 2 else view
+    block, scale, size, stages = (details[key] for key in ("block_size", "scale_group_size", "codebook_size", "stages"))
+    expected = (2 * stages * size * block + stages * experts * out * ((inp + block - 1) // block)
+                + 2 * experts * out * ((inp + scale - 1) // scale))
+    if rep == "quantized_correction":
+        for key in ("rank", "group_size", "quant_group_size", "quantize", "order"):
+            if details[key] != getattr(rule, key):
+                raise ArchiveError(f"ordinary correction factor settings do not match archive rule for {name}")
+        qgroup, group_size = details["quant_group_size"], details["group_size"]
+        for index, rank in enumerate(details["actual_ranks"]):
+            members = min(group_size, experts - index * group_size)
+            expected += (_matrix_payload_bytes(rank, inp, True, qgroup)
+                         + members * _matrix_payload_bytes(out, rank, True, qgroup))
+    if expected >= payload_size:
+        raise ArchiveError(f"ordinary vector stored bytes do not match geometry or payload file size for {name}")
+
+
+def _validate_indexed_tensor(rep: str, details: dict, view: tuple[int, ...], rule: Rule | None,
+                             payload_size: int, name: str) -> None:
+    legacy_rep = {"indexed_scale_vector_codebook": "vector_codebook", "indexed_scale_correction": "quantized_correction",
+                  "output_indexed_scale_correction": "output_quantized_correction"}[rep]
+    hybrid = rep != "indexed_scale_vector_codebook"
+    output = rep == "output_indexed_scale_correction"
+    fields = {"view_shape", "block_size", "scale_group_size", "codebook_size", "stages", "scale_bits",
+              "scale_table_count", "scale_table_nbytes", "scale_index_nbytes", "stored_nbytes"}
+    if hybrid:
+        fields |= {"rank", "group_size", "quantize", "quant_group_size", "actual_ranks", "orientation", "order",
+                   "base_nbytes", "correction_nbytes"}
+    if set(details) != fields:
+        raise ArchiveError(f"invalid indexed scale representation details for {name}")
+    if rule is None or rule.representation != legacy_rep or not rule.index_scales:
+        raise ArchiveError(f"indexed scale representation requires the first matching opt-in rule for {name}")
+    if (len(view) == 3 and rule.dims != 3) or (rule.dims is not None and rule.dims != len(view)):
+        raise ArchiveError(f"indexed scale view dimensions do not match archive rule for {name}")
+    if rule.reshape is not None and tuple(rule.reshape) != view:
+        raise ArchiveError(f"indexed scale view reshape does not match archive rule for {name}")
+
+    block, scale, size, stages = (details[key] for key in ("block_size", "scale_group_size", "codebook_size", "stages"))
+    _validate_vector_geometry(block, scale, size, stages)
+    for key in ("block_size", "scale_group_size", "codebook_size", "stages"):
+        if details[key] != getattr(rule, key):
+            raise ArchiveError(f"indexed scale vector settings do not match archive rule for {name}")
+    experts, out, inp = (1, *view) if len(view) == 2 else view
+    count = experts * out * ((inp + scale - 1) // scale)
+    unique = _positive_int(details["scale_table_count"], "scale_table_count")
+    bits = details["scale_bits"]
+    # Positive finite FP16 values occupy bit patterns 0x0001 through 0x7bff.
+    if unique > min(count, 0x7BFF) or type(bits) is not int or not 0 <= bits <= 15 or bits != (unique - 1).bit_length():
+        raise ArchiveError(f"indexed scale table count or canonical bit width is invalid for {name}")
+    table_bytes = 2 * unique
+    index_bytes = (count * bits + 7) // 8
+    if (_positive_int(details["scale_table_nbytes"], "scale_table_nbytes") != table_bytes
+            or type(details["scale_index_nbytes"]) is not int or details["scale_index_nbytes"] != index_bytes):
+        raise ArchiveError(f"indexed scale table or packed-index bytes do not match geometry for {name}")
+    if table_bytes + index_bytes >= 2 * count:
+        raise ArchiveError(f"indexed scale payload does not provide a strict scale storage saving for {name}")
+    base_bytes = (2 * stages * size * block + stages * experts * out * ((inp + block - 1) // block)
+                  + table_bytes + index_bytes)
+    expected = base_bytes
+    if hybrid:
+        orientation = "output" if output else "input"
+        orders = ("base-first",) if output else ("base-first", "factor-first")
+        if details["orientation"] != orientation or details["order"] not in orders or details["quantize"] is not True:
+            raise ArchiveError(f"indexed correction orientation, order or factor quantization invalid for {name}")
+        for key in ("rank", "group_size", "quant_group_size"):
+            _positive_int(details[key], key)
+        for key in ("rank", "group_size", "quant_group_size", "quantize", "order"):
+            if details[key] != getattr(rule, key):
+                raise ArchiveError(f"indexed correction factor settings do not match archive rule for {name}")
+        qgroup, group_size = details["quant_group_size"], details["group_size"]
+        n_groups = (experts + group_size - 1) // group_size
+        dimension, other = (out, inp) if output else (inp, out)
+        actual_ranks = details["actual_ranks"]
+        if not isinstance(actual_ranks, list) or len(actual_ranks) != n_groups or any(
+            type(r) is not int or r != min(details["rank"], dimension, min(group_size, experts - i * group_size) * other)
+            for i, r in enumerate(actual_ranks)
+        ):
+            raise ArchiveError(f"indexed correction actual_ranks do not match geometry for {name}")
+        factor_bytes = 0
+        for i, rank in enumerate(actual_ranks):
+            members = min(group_size, experts - i * group_size)
+            basis_shape = (out, rank) if output else (rank, inp)
+            coefficient_shape = (rank, inp) if output else (out, rank)
+            factor_bytes += (_matrix_payload_bytes(*basis_shape, True, qgroup)
+                             + members * _matrix_payload_bytes(*coefficient_shape, True, qgroup))
+        if (_positive_int(details["base_nbytes"], "base_nbytes") != base_bytes
+                or _positive_int(details["correction_nbytes"], "correction_nbytes") != factor_bytes):
+            raise ArchiveError(f"indexed correction component bytes do not match geometry for {name}")
+        expected += factor_bytes
+    if _positive_int(details["stored_nbytes"], "stored_nbytes") != expected or payload_size <= expected:
+        raise ArchiveError(f"indexed scale stored bytes do not match geometry or payload file size for {name}")
+
+
 def _validate_manifest(root: Path) -> tuple[dict[str, object], dict[str, TensorInfo], dict[str, dict]]:
     manifest_path = root / MANIFEST_NAME
     _reject_reparse_chain(manifest_path, "archive manifest")
@@ -857,13 +1024,14 @@ def _validate_manifest(root: Path) -> tuple[dict[str, object], dict[str, TensorI
         raise ArchiveError(f"unsupported archive version: {version!r}")
     allowed_representations = VERSION_REPRESENTATIONS[version]
     rules = _validate_archive_rules(manifest, version, allowed_representations)
-    if version == OUTPUT_FORMAT_VERSION:
+    strict_schema = version in (OUTPUT_FORMAT_VERSION, INDEXED_SCALE_FORMAT_VERSION)
+    if strict_schema:
         expected = {"format", "version", "source", "options", "payloads", "tensors", "payload_bytes",
                     "manifest_bytes", "serialized_bytes"}
         source = manifest.get("source")
         if (set(manifest) != expected or not isinstance(source, dict) or set(source) != {"kind"}
                 or source["kind"] not in ("indexed-dir", "safetensors-file")):
-            raise ArchiveError("invalid version 3 archive manifest fields")
+            raise ArchiveError(f"invalid version {version} archive manifest fields")
     payloads = manifest.get("payloads")
     tensors = manifest.get("tensors")
     if not isinstance(payloads, list) or not isinstance(tensors, list):
@@ -888,8 +1056,8 @@ def _validate_manifest(root: Path) -> tuple[dict[str, object], dict[str, TensorI
     for entry in payloads:
         if not isinstance(entry, dict):
             raise ArchiveError("invalid payload entry")
-        if version == OUTPUT_FORMAT_VERSION and set(entry) != {"id", "path", "representation", "bytes", "sha256", "tensors"}:
-            raise ArchiveError("invalid version 3 payload fields")
+        if strict_schema and set(entry) != {"id", "path", "representation", "bytes", "sha256", "tensors"}:
+            raise ArchiveError(f"invalid version {version} payload fields")
         pid = entry.get("id")
         if not isinstance(pid, str) or not pid or pid in payload_map:
             raise ArchiveError(f"invalid or duplicate payload id: {pid!r}")
@@ -917,7 +1085,7 @@ def _validate_manifest(root: Path) -> tuple[dict[str, object], dict[str, TensorI
         if "sha256" not in entry:
             raise ArchiveError(f"missing sha256 field for {rel}")
         digest = entry["sha256"]
-        if version == OUTPUT_FORMAT_VERSION and ((digest is not None) != manifest["options"]["compute_sha256"]):
+        if strict_schema and ((digest is not None) != manifest["options"]["compute_sha256"]):
             raise ArchiveError(f"sha256 field does not match archive options for {rel}")
         if digest is not None:
             if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
@@ -938,8 +1106,8 @@ def _validate_manifest(root: Path) -> tuple[dict[str, object], dict[str, TensorI
     for entry in tensors:
         if not isinstance(entry, dict):
             raise ArchiveError("invalid tensor entry")
-        if version == OUTPUT_FORMAT_VERSION and set(entry) != {"name", "shape", "dtype", "representation", "payload", "details"}:
-            raise ArchiveError("invalid version 3 tensor fields")
+        if strict_schema and set(entry) != {"name", "shape", "dtype", "representation", "payload", "details"}:
+            raise ArchiveError(f"invalid version {version} tensor fields")
         name = entry.get("name")
         if not isinstance(name, str) or not name or name in info_map:
             raise ArchiveError(f"invalid or duplicate logical tensor name: {name!r}")
@@ -1001,8 +1169,16 @@ def _validate_manifest(root: Path) -> tuple[dict[str, object], dict[str, TensorI
                 for i, r in enumerate(actual)
             ):
                 raise ArchiveError(f"actual_ranks do not match shape/options for {name}")
+        if version == INDEXED_SCALE_FORMAT_VERSION and rep in VECTOR_REPRESENTATIONS:
+            if len(shape) < 2:
+                raise ArchiveError(f"ordinary vector tensor {name} requires an original rank of at least two")
+            _validate_v4_ordinary_vector_tensor(rep, details, view_shape, _select_rule(name, rules), payload_map[pid]["bytes"], name)
         if rep in OUTPUT_REPRESENTATIONS:
             _validate_output_tensor(rep, details, view_shape, _select_rule(name, rules), payload_map[pid]["bytes"], name)
+        if rep in INDEXED_SCALE_REPRESENTATIONS:
+            if len(shape) < 2:
+                raise ArchiveError(f"indexed scale tensor {name} requires an original rank of at least two")
+            _validate_indexed_tensor(rep, details, view_shape, _select_rule(name, rules), payload_map[pid]["bytes"], name)
         info_map[name] = TensorInfo(name, shape, dtype, rep, pid, details)
     for pid, entry in payload_map.items():
         expected = [info.name for info in info_map.values() if info.payload == pid]
@@ -1091,14 +1267,15 @@ class Archive:
             raise ArchiveError(f"{label} does not match manifest for {info.name}")
 
     @staticmethod
-    def _check_vector(vector: VectorCodebook, info: TensorInfo) -> None:
+    def _check_vector(vector: VectorCodebook | IndexedScaleVectorCodebook, info: TensorInfo) -> None:
         view = tuple(info.details["view_shape"])
         expected = (1, *view) if len(view) == 2 else view
         if tuple(vector.shape) != expected or any(info.details[key] != value for key, value in _vector_details(vector).items()):
             raise ArchiveError(f"{info.representation} vector payload does not match manifest for {info.name}")
 
     def _expert_codec(self, path: Path, info: TensorInfo, device: torch.device | str
-                      ) -> SharedBasis | VectorCodebook | QuantizedCorrection | OutputSharedBasis | OutputQuantizedCorrection:
+                      ) -> (SharedBasis | VectorCodebook | QuantizedCorrection | OutputSharedBasis
+                            | OutputQuantizedCorrection | IndexedScaleVectorCodebook | IndexedScaleCorrection):
         if info.representation == "shared_basis":
             shared = SharedBasis.load(path, device=device)
             self._check_shared(shared, info)
@@ -1145,6 +1322,26 @@ class Archive:
                     or hybrid.correction.nbytes != info.details["correction_nbytes"]):
                 raise ArchiveError(f"output correction payload order or bytes does not match manifest for {info.name}")
             return hybrid
+        if info.representation in INDEXED_SCALE_REPRESENTATIONS:
+            from safetensors import SafetensorError
+
+            try:
+                if info.representation == "indexed_scale_vector_codebook":
+                    indexed = IndexedScaleVectorCodebook.load(path, device=device)
+                else:
+                    indexed = IndexedScaleCorrection.load(path, device=device)
+            except (TypeError, ValueError, SafetensorError) as exc:
+                raise ArchiveError(f"invalid {info.representation} payload for {info.name}") from exc
+            if isinstance(indexed, IndexedScaleVectorCodebook):
+                self._check_vector(indexed, info)
+                details = {**_indexed_vector_details(indexed), "stored_nbytes": indexed.nbytes}
+            else:
+                self._check_vector(indexed.base, info)
+                self._check_shared(indexed.correction, info)
+                details = _indexed_hybrid_details(indexed)
+            if any(info.details[key] != value for key, value in details.items()):
+                raise ArchiveError(f"{info.representation} payload details or bytes do not match manifest for {info.name}")
+            return indexed
         raise ArchiveError(f"unexpected expert codec representation for {info.name}")
 
     def read_tensor(self, name: str, *, device: torch.device | str = "cpu") -> torch.Tensor:
@@ -1201,7 +1398,7 @@ class Archive:
         if type(expert_idx) is not int or not 0 <= expert_idx < experts:
             raise IndexError("expert index outside the encoded bank")
         path = self._payload_path(name)
-        if info.representation in ("shared_basis", *VECTOR_REPRESENTATIONS, *OUTPUT_REPRESENTATIONS):
+        if info.representation in ("shared_basis", *VECTOR_REPRESENTATIONS, *OUTPUT_REPRESENTATIONS, *INDEXED_SCALE_REPRESENTATIONS):
             codec = self._expert_codec(path, info, x.device)
             return codec.apply(expert_idx, x)
         if info.representation == "packed_int4":
@@ -1333,6 +1530,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--scale-group-size", type=int, default=DEFAULT_SCALE_GROUP_SIZE, help="vector scale group width")
     p.add_argument("--codebook-size", type=int, default=DEFAULT_CODEBOOK_SIZE, help="uint8 codebook entries (1..256)")
     p.add_argument("--stages", type=int, choices=(1, 2), default=DEFAULT_STAGES, help="vector quantization stages")
+    p.add_argument("--index-scales", action="store_true",
+                   help="store exact dictionary-indexed FP16 VQ scales when smaller (archive v4)")
     p.add_argument("--vq-seed", type=int, default=DEFAULT_VQ_SEED, help="VQ and output basis fit seed")
     p.add_argument("--vq-sample-size", type=int, default=DEFAULT_VQ_SAMPLE_SIZE)
     p.add_argument("--vq-iterations", type=int, default=DEFAULT_VQ_ITERATIONS)
@@ -1361,11 +1560,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         explicit = set(args.dims3)
         vector_options = dict(block_size=args.block_size, scale_group_size=args.scale_group_size,
                               codebook_size=args.codebook_size, stages=args.stages, seed=args.vq_seed,
-                              sample_size=args.vq_sample_size, iterations=args.vq_iterations, chunk_size=args.vq_chunk_size)
+                              sample_size=args.vq_sample_size, iterations=args.vq_iterations, chunk_size=args.vq_chunk_size,
+                              index_scales=args.index_scales)
         output_options = dict(oversample=args.output_oversample, power_iterations=args.output_power_iterations,
                               seed=args.vq_seed, row_chunk=args.output_row_chunk)
         if args.output_quantized_correction and not args.quantized_correction and args.correction_order != "base-first":
             parser.error("output quantized correction supports base-first order only")
+        if args.index_scales and not (args.vector_codebook or args.quantized_correction or args.output_quantized_correction):
+            parser.error("--index-scales requires a vector-codebook or hybrid selection")
         selected = (set(args.rank128) | set(args.vector_codebook) | set(args.quantized_correction)
                     | set(args.output_rank128) | set(args.output_quantized_correction))
         rules = [int4(pattern) for pattern in args.int4]

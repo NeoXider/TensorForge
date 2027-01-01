@@ -25,6 +25,7 @@ build/
 dist/
 
 # Models, cached data and large experiment outputs
+/temp/
 .cache/
 cache/
 models/

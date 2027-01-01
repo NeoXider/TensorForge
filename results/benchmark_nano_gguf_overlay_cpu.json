@@ -1,0 +1,45 @@
+{
+  "scope": "actual complete two-group structural GGUF overlay; not a complete model or a runtime integration",
+  "completed": true,
+  "source_file_bytes": 37211627104,
+  "artifact_serialized_bytes": 36875877,
+  "totals": {
+    "backbone_file_bytes": 0,
+    "backbone_payload_bytes": 0,
+    "group_payload_bytes": 17297840,
+    "group_serialized_bytes": 17305448,
+    "lock_bytes": 1,
+    "manifest_bytes": 323644,
+    "serialized_bytes": 36875877,
+    "source_header_bytes": 19246784
+  },
+  "selected_projection_proofs": [
+    {
+      "tensor_name": "blk.3.ffn_up_exps.weight",
+      "expert_id": 0,
+      "codec_type": "output_indexed_scale_correction",
+      "source_selected_payload_bytes": 19267584,
+      "source_sha256": "be7f431452c956ddd86027c23635c6b01283d581d3e60c2c214a0d631408e45d",
+      "packed_payload_bytes": 8701962,
+      "serialized_bytes": 8705778,
+      "packed_sha256": "8d9009813bbcffae5148e29d7032b75a021261a15c4fdbf95feb21277951017b",
+      "fit_seconds": 31.99448449999909,
+      "archive_vs_codec_bits_equal": true,
+      "relative_projection_sse_vs_decoded_gguf": 0.3389643888528887
+    },
+    {
+      "tensor_name": "blk.3.ffn_down_exps.weight",
+      "expert_id": 0,
+      "codec_type": "indexed_scale_correction",
+      "source_selected_payload_bytes": 19267584,
+      "source_sha256": "1749ffc011de68e7dfb5787ab5e24108af4bb6a02f7fde8537805c05c760ebaa",
+      "packed_payload_bytes": 8595878,
+      "serialized_bytes": 8599670,
+      "packed_sha256": "469a4743eaba42d254bbe752818eb1b0eaef27b8f469e8b752d0e4ce5c1a6aa0",
+      "fit_seconds": 23.09013349999441,
+      "archive_vs_codec_bits_equal": true,
+      "relative_projection_sse_vs_decoded_gguf": 0.35823104809945233
+    }
+  ],
+  "full_model_claim": false
+}

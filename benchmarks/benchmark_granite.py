@@ -94,9 +94,11 @@ def verify_snapshot(snapshot: str | Path, cache_dir: str | Path) -> int:
 
 def get_cache_dir() -> Path:
     cache = PROJECT_ROOT / ".cache" / "huggingface"
-    if cache.resolve() != cache or not cache.resolve().is_relative_to(PROJECT_ROOT):
-        raise ValueError("Granite cache must remain in the project's ignored .cache/huggingface")
-    return cache
+    moved_cache = PROJECT_ROOT / "temp" / "cache" / "huggingface"
+    resolved = cache.resolve()
+    if resolved not in (cache, moved_cache) or not resolved.is_relative_to(PROJECT_ROOT):
+        raise ValueError("Granite cache must remain in the project's ignored cache directories")
+    return resolved
 
 
 def available_ram_bytes() -> int | None:

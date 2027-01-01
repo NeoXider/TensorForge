@@ -85,21 +85,117 @@ float half_to_float(std::uint16_t bits) noexcept {
     std::memcpy(&converted, &result, sizeof(converted));
     return converted;
 }
-}  // namespace
+struct DenseScales {
+    const void* scales;
+    std::size_t count;
 
-TF_EXPORT std::uint32_t tf_lookup_abi_version() noexcept {
-    return 1;
-}
+    int geometry(std::size_t needed) const noexcept {
+        return scales == nullptr || count < needed ? kInvalidGeometry : 0;
+    }
+    int validate() const noexcept { return 0; }
+    static constexpr std::size_t validation_bytes = 0;
+    bool read(std::size_t index, std::uint16_t& bits) const noexcept {
+        bits = read_half(scales, index);
+        return true;
+    }
+};
 
-// Counts represent elements, not bytes. codes points to a selected expert's
-// first stage, and stage_stride is in uint8 elements, allowing the selected
-// stage views to remain in a contiguous expert bank. No pointers are retained.
-// The caller must keep all tensor buffers alive, ensure their actual capacities
-// match the declared counts and avoid concurrent mutation during execution.
-TF_EXPORT int tf_lookup_fp32(
+struct IndexedScales {
+    const void* table;
+    std::size_t table_count;
+    const std::uint8_t* packed;
+    std::size_t packed_count;
+    std::size_t width;
+    std::size_t logical_count;
+    std::size_t selected_offset;
+
+    // Each FP16 bit pattern has one bit in this fixed validation bitmap.
+    // The numerical scratch of the LUT remains identical to dense scales.
+    static constexpr std::size_t validation_bytes = 512 * sizeof(std::uint64_t);
+
+    int geometry(std::size_t needed) const noexcept {
+        if (table == nullptr || table_count == 0 || table_count > 0x7bffu
+            || needed == 0 || logical_count == 0 || logical_count % needed != 0
+            || selected_offset % needed != 0 || width > 15) {
+            return kInvalidGeometry;
+        }
+        std::size_t canonical = 0;
+        for (std::size_t value = table_count - 1; value != 0; value >>= 1) {
+            ++canonical;
+        }
+        if (width != canonical) {
+            return kInvalidGeometry;
+        }
+        std::size_t stop, total_bits;
+        if (!checked_add(selected_offset, needed, stop)
+            || !checked_mul(logical_count, width, total_bits)
+            || !addressable(table_count, sizeof(std::uint16_t)) || !addressable(packed_count, 1)) {
+            return kWorkspaceOrOverflow;
+        }
+        const std::size_t expected_bytes = total_bits / 8 + (total_bits % 8 != 0);
+        if (stop > logical_count || packed_count != expected_bytes
+            || (expected_bytes != 0 && packed == nullptr)) {
+            return kInvalidGeometry;
+        }
+        return 0;
+    }
+
+    int validate() const noexcept {
+        // geometry() has already verified the product and exact packed size.
+        const std::size_t used = (logical_count * width) % 8;
+        if (used != 0 && (packed[packed_count - 1] >> used) != 0) {
+            return kInvalidPayload;
+        }
+        std::uint64_t seen[512]{};
+        for (std::size_t i = 0; i < table_count; ++i) {
+            const auto bits = read_half(table, i);
+            if (!finite_half(bits) || bits == 0 || (bits & 0x8000u) != 0) {
+                return kInvalidPayload;
+            }
+            const std::uint64_t mask = std::uint64_t{1} << (bits % 64);
+            auto& word = seen[bits / 64];
+            if ((word & mask) != 0) {
+                return kInvalidPayload;
+            }
+            word |= mask;
+        }
+        return 0;
+    }
+
+    bool read(std::size_t index, std::uint16_t& bits) const noexcept {
+        if (width == 0) {
+            bits = read_half(table, 0);
+            return true;
+        }
+        // geometry() guarantees selected_offset + index < logical_count
+        // and logical_count * width does not overflow size_t.
+        const std::size_t bit = (selected_offset + index) * width;
+        const std::size_t byte = bit / 8;
+        const std::size_t shift = bit % 8;
+        const std::size_t bytes = ceildiv(shift + width, 8);
+        if (byte >= packed_count || bytes > packed_count - byte) {
+            return false;
+        }
+        std::uint32_t word = 0;
+        for (std::size_t i = 0; i < bytes; ++i) {
+            word |= static_cast<std::uint32_t>(packed[byte + i]) << (8 * i);
+        }
+        const auto id = (word >> shift) & ((std::uint32_t{1} << width) - 1);
+        if (id >= table_count) {
+            return false;
+        }
+        bits = read_half(table, id);
+        return true;
+    }
+};
+
+// Both ABI wrappers use exactly the same geometry, LUT construction and
+// floating accumulation, differing only in how each selected scale is read.
+template<class ScaleReader>
+int lookup_fp32_impl(
     const float* x, std::size_t x_count,
     const std::uint8_t* codes, std::size_t code_count, std::size_t stage_stride,
-    const void* scales, std::size_t scale_count,
+    const ScaleReader& scale_reader,
     const void* dictionary, std::size_t dictionary_count,
     float* output, std::size_t output_count,
     std::size_t tokens, std::size_t out, std::size_t inp,
@@ -129,23 +225,30 @@ TF_EXPORT int tf_lookup_fp32(
             || !checked_add(center_size, lut_size, scratch_elements)
             || !checked_add(scratch_elements, scale_size, scratch_elements)
             || !checked_mul(scratch_elements, sizeof(float), scratch_bytes)
+            || !checked_add(scratch_bytes, ScaleReader::validation_bytes, scratch_bytes)
             || !addressable(x_size, sizeof(float)) || !addressable(output_size, sizeof(float))
             || !addressable(code_span, 1) || !addressable(scale_size, 2)
             || !addressable(center_size, 2) || !addressable(scratch_elements, sizeof(float))) {
             return kWorkspaceOrOverflow;
         }
         if (stage_stride < codes_per_stage || code_count < code_span
-            || dictionary_count < center_size || scale_count < scale_size
+            || dictionary_count < center_size
             || x_count < x_size || output_count < output_size
-            || codes == nullptr || dictionary == nullptr || scales == nullptr
+            || codes == nullptr || dictionary == nullptr
             || (x_size != 0 && x == nullptr) || (output_size != 0 && output == nullptr)) {
             return kInvalidGeometry;
+        }
+        if (const int status = scale_reader.geometry(scale_size); status != 0) {
+            return status;
         }
         if (tokens == 0) {
             return 0;
         }
         if (scratch_bytes > workspace_limit) {
             return kWorkspaceOrOverflow;
+        }
+        if (const int status = scale_reader.validate(); status != 0) {
+            return status;
         }
 
         // Transpose each FP16 [K,D] dictionary and decode scales once. The
@@ -178,8 +281,8 @@ TF_EXPORT int tf_lookup_fp32(
             }
         }
         for (std::size_t i = 0; i < scale_size; ++i) {
-            const auto bits = read_half(scales, i);
-            if (!finite_half(bits) || bits == 0 || (bits & 0x8000u) != 0) {
+            std::uint16_t bits;
+            if (!scale_reader.read(i, bits) || !finite_half(bits) || bits == 0 || (bits & 0x8000u) != 0) {
                 return kInvalidPayload;
             }
             const float value = half_to_float(bits);
@@ -259,4 +362,51 @@ TF_EXPORT int tf_lookup_fp32(
     } catch (...) {
         return kUnexpectedFailure;
     }
+}
+
+}  // namespace
+
+TF_EXPORT std::uint32_t tf_lookup_abi_version() noexcept {
+    return 1;
+}
+
+// Counts represent elements, not bytes. codes points to a selected expert's
+// first stage, and stage_stride is in uint8 elements, allowing the selected
+// stage views to remain in a contiguous expert bank. No pointers are retained.
+// The caller must keep all tensor buffers alive, ensure their actual capacities
+// match the declared counts and avoid concurrent mutation during execution.
+TF_EXPORT int tf_lookup_fp32(
+    const float* x, std::size_t x_count,
+    const std::uint8_t* codes, std::size_t code_count, std::size_t stage_stride,
+    const void* scales, std::size_t scale_count,
+    const void* dictionary, std::size_t dictionary_count,
+    float* output, std::size_t output_count,
+    std::size_t tokens, std::size_t out, std::size_t inp,
+    std::size_t stages, std::size_t alphabet, std::size_t block_size,
+    std::size_t scale_group_size, std::size_t workspace_limit) noexcept {
+    return lookup_fp32_impl(x, x_count, codes, code_count, stage_stride,
+                            DenseScales{scales, scale_count}, dictionary, dictionary_count,
+                            output, output_count, tokens, out, inp, stages, alphabet,
+                            block_size, scale_group_size, workspace_limit);
+}
+
+// Optional ABI1 extension. The scale ID byte buffer stores the entire packed
+// bank; logical_count counts scale IDs, selected_offset addresses the selected
+// expert's first logical scale. Only this expert's scales enter FP32 scratch.
+TF_EXPORT int tf_lookup_indexed_fp32(
+    const float* x, std::size_t x_count,
+    const std::uint8_t* codes, std::size_t code_count, std::size_t stage_stride,
+    const void* scale_table, std::size_t table_count,
+    const std::uint8_t* scale_codes, std::size_t packed_byte_count,
+    std::size_t scale_bits, std::size_t total_logical_scales, std::size_t selected_scale_offset,
+    const void* dictionary, std::size_t dictionary_count,
+    float* output, std::size_t output_count,
+    std::size_t tokens, std::size_t out, std::size_t inp,
+    std::size_t stages, std::size_t alphabet, std::size_t block_size,
+    std::size_t scale_group_size, std::size_t workspace_limit) noexcept {
+    return lookup_fp32_impl(x, x_count, codes, code_count, stage_stride,
+                            IndexedScales{scale_table, table_count, scale_codes, packed_byte_count,
+                                          scale_bits, total_logical_scales, selected_scale_offset},
+                            dictionary, dictionary_count, output, output_count, tokens, out, inp,
+                            stages, alphabet, block_size, scale_group_size, workspace_limit);
 }

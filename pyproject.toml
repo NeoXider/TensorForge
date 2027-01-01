@@ -13,6 +13,7 @@ dependencies = ["torch", "safetensors"]
 [project.optional-dependencies]
 eval = ["transformers", "huggingface-hub", "pyarrow"]
 test = ["pytest"]
+gguf = ["gguf==0.19.0"]
 
 [tool.setuptools.packages.find]
 include = ["tensorforge*"]

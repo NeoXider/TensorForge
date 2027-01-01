@@ -137,6 +137,18 @@ def hybrid_banks(compacts):
     return [codec for compact in compacts for codec in (compact.basis_gate, compact.basis_down)]
 
 
+def scale_index_payload(compacts):
+    from tensorforge.indexed_scale_codebook import pack_indexed_scales
+
+    banks = []
+    for index, codec in enumerate(hybrid_banks(compacts)):
+        indexed = pack_indexed_scales(codec.base)
+        banks.append({"bank": index, "ordinary_vq_bytes": codec.base.nbytes,
+                      "indexed_vq_bytes": indexed.nbytes, "indexed": indexed is not codec.base})
+    return {"banks": banks, "ordinary_vq_bytes": sum(b["ordinary_vq_bytes"] for b in banks),
+            "indexed_vq_bytes": sum(b["indexed_vq_bytes"] for b in banks)}
+
+
 def code_index_sha256(compacts):
     """Digest exact stored uint8 code assignments in fixed layer/projection order."""
     digest = hashlib.sha256()
@@ -833,6 +845,7 @@ def _run(args, teacher_storage):
         report["initial_fake_equivalence"] = verify_logits(initial_logits, initial_fake, "initial actual vs fake")
         initial_export = export_trainable(trainables)
         report["initial_export_geometry"] = verify_fixed_format(initial, initial_export)
+        report["initial_scale_index_payload"] = scale_index_payload(initial_export)
         swap(initial_export)
         previous.verify_nonexperts(model, originals, packed_nonexperts, packed_snapshot)
         exported_logits = healing.teacher_logits(model, [equivalence_probe])[0]
@@ -877,6 +890,7 @@ def _run(args, teacher_storage):
         fake_final = healing.teacher_logits(model, [equivalence_probe])[0]
         healed_export = export_trainable(trainables)
         report["final_export_geometry"] = verify_fixed_format(initial, healed_export)
+        report["final_scale_index_payload"] = scale_index_payload(healed_export)
         swap(healed_export)
         del trainables, initial, teacher_updates
         teacher_storage.close()

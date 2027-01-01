@@ -250,3 +250,50 @@ def test_native_extreme_finite_range_uses_reference_or_strictly_rejects(library)
     torch.testing.assert_close(library.apply(codec, 0, x), expected)
     with pytest.raises(RuntimeError, match="numeric range"):
         library.apply(codec, 0, x, fallback=False)
+
+
+@pytest.mark.parametrize("field,mutation", [
+    ("codebooks", lambda value: value.to(torch.uint8)),
+    ("codebooks", lambda value: value.reshape(-1)),
+    ("codes", lambda value: value.to(torch.float16)),
+    ("codes", lambda value: value[:, :, :-1]),
+    ("scales", lambda value: value.to(torch.uint8)),
+    ("scales", lambda value: value.reshape(-1)),
+])
+def test_ordinary_mutated_payload_rejected_before_native_or_fallback(library, monkeypatch, field, mutation):
+    codec = _codec(stages=2)
+    tensor = getattr(codec, field)
+    tensor.data = mutation(tensor)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("malformed payload must never reach the native pointer call or decoded fallback")
+
+    monkeypatch.setattr(library, "_function", forbidden)
+    monkeypatch.setattr(VectorCodebook, "apply", forbidden)
+    for fallback in (False, True):
+        with pytest.raises(ValueError, match="invalid native lookup payload"):
+            library.apply(codec, 0, torch.ones(11), fallback=fallback)
+    with pytest.raises(ValueError, match="invalid native lookup payload"):
+        native_workspace_bytes(codec, 0, torch.ones(11))
+
+
+def test_ordinary_mutated_device_and_truncated_storage_rejected(library, monkeypatch):
+    from dataclasses import replace
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("malformed storage must not reach native")
+
+    monkeypatch.setattr(library, "_function", forbidden)
+    codec = _codec(stages=2)
+    object.__setattr__(codec, "scales", torch.empty_like(codec.scales, device="meta"))
+    with pytest.raises(ValueError, match="scale devices"):
+        library.apply(codec, 0, torch.ones(11))
+    original = _codec(stages=2)
+    # A valid noncontiguous tensor can also have its backing storage resized
+    # later. Reject before contiguous() attempts to copy an invalid span.
+    padded = torch.empty((*original.codebooks.shape[:-1], 2 * original.codebooks.shape[-1]), dtype=torch.float16)
+    padded[..., ::2] = original.codebooks
+    codec = replace(original, codebooks=padded[..., ::2])
+    padded.untyped_storage().resize_(padded.untyped_storage().nbytes() - 4)
+    with pytest.raises(ValueError, match="storage span"):
+        library.apply(codec, 0, torch.ones(11), fallback=False)

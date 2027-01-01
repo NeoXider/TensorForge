@@ -81,6 +81,39 @@ def test_cache_exact_file_verification_and_tamper(tmp_path, monkeypatch):
         gr.verify_snapshot(tmp_path, tmp_path)
 
 
+def test_cache_dir_legacy_path(tmp_path, monkeypatch):
+    project = tmp_path.resolve()
+    monkeypatch.setattr(gr, "PROJECT_ROOT", project)
+    expected = project / ".cache" / "huggingface"
+    expected.mkdir(parents=True)
+    assert gr.get_cache_dir() == expected
+
+
+@pytest.mark.parametrize("destination, allowed", [
+    ("temp/cache/huggingface", True),
+    ("temp/other/huggingface", False),
+    ("../external/huggingface", False),
+])
+def test_cache_dir_resolved_alias(tmp_path, monkeypatch, destination, allowed):
+    # Simulate directory aliases even on Windows runners without symlink privileges.
+    project = tmp_path.resolve() / "project"
+    cache = project / ".cache" / "huggingface"
+    target = (project / destination).resolve()
+    target.mkdir(parents=True)
+    original_resolve = type(cache).resolve
+
+    def resolve(path, *args, **kwargs):
+        return target if path == cache else original_resolve(path, *args, **kwargs)
+
+    monkeypatch.setattr(gr, "PROJECT_ROOT", project)
+    monkeypatch.setattr(type(cache), "resolve", resolve)
+    if allowed:
+        assert gr.get_cache_dir() == target
+    else:
+        with pytest.raises(ValueError, match="ignored cache directories"):
+            gr.get_cache_dir()
+
+
 def test_cache_links_cannot_escape_repository(tmp_path, monkeypatch):
     repo, snap, total = fixture_snapshot(tmp_path, monkeypatch)
     target = snap / "model.safetensors"

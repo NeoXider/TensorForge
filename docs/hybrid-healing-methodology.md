@@ -206,7 +206,7 @@ stores the allocation receipt's SHA-256, selected modes, projected size
 arithmetic and verified numbers, without a local file path or corpus content.
 
 ```powershell
-py -3.13 -B -m benchmarks.benchmark_hybrid_healing --initial adaptive --allocation-report results/benchmark_adaptive_oriented_cpu.json --train-steps 256 --stream-teacher --out results/benchmark_hybrid_healing_adaptive_256_cpu.json
+py -3.13 -B -m benchmarks.benchmark_hybrid_healing --initial adaptive --allocation-report results/benchmark_adaptive_oriented_streamed_cpu.json --train-steps 256 --stream-teacher --out results/benchmark_hybrid_healing_adaptive_256_cpu.json
 ```
 
 The two-step choices and distinct validation positions are predeclared.
@@ -231,8 +231,8 @@ The default keeps all original FP32 train-update logits in CPU memory until
 QAT finishes. With `--stream-teacher`, capture the exact same teacher logits
 before installing the packed backbone, one predeclared 32-token update window
 at a time. Store each as a separate FP32 safetensors tensor in an owned local
-temporary directory. The 128-window train schedule, original teacher, shifted
-KL targets and optimizer groups remain the same. Teacher logits for the eight
+temporary directory. The selected 128- or 256-window train schedule, original
+teacher, shifted KL targets and optimizer groups remain the same. Teacher logits for the eight
 validation windows remain in memory because validation is measured separately.
 
 For this model's vocabulary, the 128 train windows contain approximately
@@ -260,7 +260,7 @@ packed initial and healed exports.
 By default every phase runs on CPU. With `--train-device cuda`, the original
 teacher, packed nonexpert installation, calibration, initial fitting,
 baseline measurements, fake/export equivalence and validation all remain on
-CPU. Only the fixed 128 Adam updates and their train probes move to the
+CPU. Only the fixed Adam updates (128 or 256, as selected) and their train probes move to the
 current visible CUDA device. A CUDA-enabled PyTorch interpreter is required;
 select the intended GPU in that process's `CUDA_VISIBLE_DEVICES` and ensure
 at least 6 GiB free GPU memory before invoking the study. The benchmark checks
@@ -296,6 +296,79 @@ All baseline and final export validation continues to run on CPU.
 & $CUDA_PYTHON -B -m benchmarks.benchmark_hybrid_healing --initial ordinary --train-device cuda --stream-teacher --out results/benchmark_hybrid_healing_stream_teacher_cuda_train.json
 ```
 
+## Completed adaptive CUDA recovery
+
+The [actual adaptive 256-update CUDA report](../results/benchmark_hybrid_healing_adaptive_256_cuda_train.json)
+uses the [completed streamed allocation](../results/benchmark_adaptive_oriented_streamed_cpu.json)
+and its exact receipt. The ten ordered layer modes consume 16,576,512 expert
+bytes within the 17,018,880-byte expert ceiling and exactly ten VQ8 units.
+The run preserves that allocation and validates actual refit bytes and fixed
+code-index hashes. Teacher preparation, initial fitting, final export and
+validation use CPU; fixed training updates use `cuda:0` on the NVIDIA GeForce
+RTX 3090.
+
+| Mode | Full weight payload (bytes) | Validation PPL | Teacher KL | Teacher top-1 |
+|---|---:|---:|---:|---:|
+| FP32 teacher | 399,269,376 | 231.396 | 0 | 100% |
+| Full INT4 | 53,162,496 | 241.6499 | 0.05303 | 82.03% |
+| Adaptive hybrid initial | 32,137,728 | 319.569 | 0.49345 | 58.50% |
+| Adaptive hybrid after 256 CUDA updates | 32,137,728 | 294.201 | 0.35079 | 63.38% |
+
+The validation corpus is the fixed oriented span at offsets 2312 and 2440,
+1,024 prediction targets. PPL improves by 7.94%, mean teacher KL by 28.91%,
+and top-1 agreement rises by 4.88 percentage points at the same full weight
+payload and 32,199,576 serialized weight-file bytes. Full INT4 retains better
+quality on this corpus, while the hybrid uses 39.55% fewer weight bytes.
+The fixed train-probe KL decreases from 0.55980 to 0.23608. Final fake and
+ordinary packed export logits agree exactly on the fixed train equivalence
+probe. All 240 trainable tensors received gradients; the report records the
+nonexpert content and code-index checks.
+
+GPU update time is 615.516 seconds, with 641.278 seconds including the two
+fixed train-probe evaluations. These are synchronized update/probe durations;
+initial model fitting, teacher generation, disk preparation and CPU validation
+are separate phases. Streamed teacher targets comprise 1,048,576,000 logical
+FP32 bytes and 1,048,598,528 actual safetensors file bytes. Their capture and
+verification took 17.604 seconds. The CUDA allocator's measured training peak
+is 1,381,993,984 allocated bytes and 1,434,451,968 reserved bytes. These values
+characterize this TinyMoE QAT phase. Actual Nano training or deployment VRAM
+has not been measured by this experiment.
+
+The separate exact scale-index audit checks the twenty VQ bases before and
+after QAT. Ordinary VQ base payload stays at 9,265,152 bytes; exact indexed
+scale storage gives 8,634,478 bytes initially and 8,634,758 after healing
+(savings of 630,674 and 630,394 bytes). The audit concerns exact repacking of
+stored FP16 scales and leaves the ordinary packed quality comparisons above
+unchanged.
+
+### Windows reproduction of the completed CUDA run
+
+The measured Windows CUDA environment uses PyTorch `2.14.1+cu126`,
+`psutil==7.2.2` (stable ABI) and PyArrow 24. Install these dependencies into
+the selected CUDA interpreter alongside the existing evaluation packages. An attempted
+late import of PyArrow native modules in this local environment crashed;
+preload `pyarrow.dataset`, `pyarrow.parquet` and `psutil` before importing
+Torch and running the benchmark. This was the successful launch sequence.
+Keep any disposable scratch under the ignored local `temp/` directory and
+select only the intended CUDA device for this process. The existing logical
+`.cache/` model and dataset paths must point to the verified cached files.
+
+```powershell
+& $CUDA_PYTHON -m pip install 'psutil==7.2.2' 'pyarrow==24.*'
+$env:HF_HUB_OFFLINE = '1'
+$env:TRANSFORMERS_OFFLINE = '1'
+$env:OMP_NUM_THREADS = '2'
+$env:MKL_NUM_THREADS = '2'
+New-Item -ItemType Directory -Force temp | Out-Null
+$env:TEMP = (Resolve-Path temp).Path
+$env:TMP = $env:TEMP
+& $CUDA_PYTHON -X faulthandler -u -B -c 'import pyarrow.dataset, pyarrow.parquet, psutil; import runpy; runpy.run_module("benchmarks.benchmark_hybrid_healing",run_name="__main__")' --initial adaptive --allocation-report results/benchmark_adaptive_oriented_streamed_cpu.json --train-steps 256 --stream-teacher --train-device cuda --out results/benchmark_hybrid_healing_adaptive_256_cuda_train_reproduced.json
+```
+
+Use an unused report filename and the same completed allocation receipt.
+The result is an exploratory held-out TinyMoE quality measure; the proposed
+19 GB Nano weight representation still requires a complete checkpoint/runtime
+conversion and corresponding quality evaluation.
 ## Evaluation and limitations
 
 Every configuration is compared against the same original FP32 teacher with
