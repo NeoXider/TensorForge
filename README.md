@@ -1,0 +1,65 @@
+# TensorForge
+
+**Build smaller neural networks from the weights we already have.**
+
+TensorForge investigates shared tensor bases, low-rank reconstruction and expert-specific corrections for structural neural-weight compression and compact execution on consumer hardware.
+
+The first target is mixture-of-experts (MoE) compression without deleting experts. Rank **128** is the initial factorization target. A 13–20 GB Mistral 5 Nano is a research hypothesis, with quality, memory and throughput measured against the original model and ordinary packed INT4.
+
+## Research mission and orchestration
+
+> Act as TensorForge's technical lead and research orchestrator. Develop a reusable weight representation and runtime, beginning with MoE compression that preserves expert identities. Reproduce published methods, then investigate adaptive rank, shared bases and individual corrections. Measure accuracy, perplexity, teacher-output divergence, serialized size, peak RAM/VRAM and inference speed on identical workloads.
+>
+> Delegate independent implementation, research and verification tasks through [NeoXider Agents](https://github.com/NeoXider/neoxider-agents). Prefer the best available free OpenCode models, with native GPT agents as a fallback. The orchestrator owns design decisions, reviews diffs and tests, checks measured evidence, manages Git and publishes reproducible artifacts. Advance in verified milestones and protect active user workloads.
+
+## Starting point
+
+- Compact tensor codec and PyTorch reference execution for dense projections and groups of expert matrices.
+- Trained fixture — [TinyMoE-100m-2x8-retrained](https://huggingface.co/FlameF0X/TinyMoE-100m-2x8-retrained), pinned to revision `0c1d097c964b949bc0092fa8e99c88c325421167`.
+- Compare original weights, byte-packed groupwise INT4 and shared-basis factorization at matching byte budgets where possible.
+- Keep large weights and experiment caches local. Publish small, anonymized measurements with configuration and reproduction steps.
+
+The prototype has an initial trained-model benchmark. The Nano size target remains unverified. Read the [research note](docs/research.md) for the numerical rationale, publications and limitations, and the [implementation comparison](docs/implementation-comparison.md) for the inspected source implementations and next ablation.
+
+## Initial benchmark
+
+TinyMoE 99.8M, 409 held-out tokens from 12 texts, two CPU threads, PyTorch reference runtime.
+
+| Method | Full weight payload (MB) | Expert payload (MB) | Perplexity ↓ | Teacher KL ↓ | Decode (tok/s) ↑ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| FP32 teacher | 399.27 | 283.12 | 1879.1 | 0.0000 | 25.1 |
+| Groupwise INT4 | 153.76 | 37.60 | 1870.6 | 0.0293 | 9.6 |
+| Shared rank 64 + INT4 | 122.16 | 6.01 | 31837.9 | 3.1574 | 13.0 |
+| Shared rank 128 + INT4 | 128.17 | 12.01 | 12103.9 | 2.2137 | 14.9 |
+| Shared rank 192 + INT4 | 134.17 | 18.02 | 5423.6 | 1.2638 | 11.2 |
+
+Rank 128 reduced expert payload by 68% relative to dense INT4. Full weight payload fell by 17% because nonexpert weights remained at their original precision. The quality target was missed by a wide margin. Activation-aware fitting and private residuals are the next experiments.
+
+MB denotes decimal megabytes of stored tensor payload, including quantization scales and padding. Decode speed is measured for four generated steps in the PyTorch reference, which temporarily decodes selected factors. The comparison does not represent optimized GGUF or fused CUDA inference. Peak process memory in the report includes the retained teacher and evaluation buffers, so deployment memory savings remain unmeasured.
+
+See the [real benchmark report](results/benchmark_real.json) for exact bytes and measurements and the [benchmark methodology](docs/benchmark-methodology.md) for reproduction. Initial tests passed 37, with one CUDA-specific test skipped.
+
+## Roadmap
+
+| Milestone | Evidence required |
+| --- | --- |
+| Reference codec | Deterministic reconstruction, exact stored-byte accounting, numerical fixture tests |
+| Trained small MoE | Pinned checkpoint, held-out quality and throughput comparisons |
+| Adaptive compression | Rank and group-size sweep with fixed size/quality constraints |
+| GPU execution | Measured memory and speed with compact operators |
+| Larger checkpoints | Reproducible evaluations of Qwen-class MoE and Mistral 5 Nano |
+
+## Local development
+
+Use an isolated Python environment or an existing environment that already has PyTorch. Choose a PyTorch build compatible with the intended device.
+
+```sh
+python -m venv .venv
+# Activate the environment before installation
+python -m pip install -e ".[eval,test]"
+python -m pytest -q
+```
+
+The reference codec lives in `tensorforge/`. Model-level and matrix-level benchmark scripts live in `benchmarks/`. Run their `--help` for current options. CPU results are valid with the device stated explicitly. GPU experiments should use available memory while leaving existing applications and servers undisturbed.
+
+Third-party checkpoints, datasets and dependencies retain their respective licenses.

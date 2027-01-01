@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tensorforge-research"
+version = "0.1.0"
+description = "Structural neural-weight compression and compact execution research"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["torch", "safetensors"]
+
+[project.optional-dependencies]
+eval = ["transformers", "huggingface-hub"]
+test = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["tensorforge*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

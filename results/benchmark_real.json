@@ -1,0 +1,295 @@
+{
+  "schema": 1,
+  "model": {
+    "id": "FlameF0X/TinyMoE-100m-2x8-retrained",
+    "revision": "0c1d097c964b949bc0092fa8e99c88c325421167",
+    "sentences_sha256": "6d99b511ff6458bf0381b5523cc04e0c14644b2f86ec660c95259a6bb7f294c6",
+    "sentences_n": 12,
+    "langs": [
+      "ar",
+      "de",
+      "en",
+      "es",
+      "fr",
+      "hi",
+      "it",
+      "ja",
+      "nl",
+      "pl",
+      "pt",
+      "zh"
+    ]
+  },
+  "environment": {
+    "device": "cpu",
+    "torch_threads": 2,
+    "torch_version": "2.14.1+cpu",
+    "free_ram_bytes_at_start": 8642617344,
+    "timing_kind": "pytorch_reference (per-selected-expert dequantize/apply); not optimized runtime/GGUF",
+    "config_issues": []
+  },
+  "configs": {
+    "fp32": {
+      "expert_fp32_bytes": 283115520,
+      "nonexpert_param_bytes": 116153856,
+      "full_model_fp32_param_bytes": 399269376,
+      "full_model_param_bytes": 399269376,
+      "peak_memory_bytes_combined_evaluation": 1096605696,
+      "peak_memory_note": "combined_evaluation_peak: originals + teacher logits + compact variant all retained in this process; NOT a deployment footprint",
+      "quality_vs_fp32_teacher": {
+        "n_tokens": 409,
+        "nll": 7.538554520362164,
+        "perplexity": 1879.1118431910775,
+        "top1_teacher_agreement": 1.0,
+        "kl_teacher_mean": 0.0
+      },
+      "nll_own": 7.538554520362164,
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.06251550000160933,
+          "times_s": [
+            0.06251550000160933,
+            0.058772899996256456,
+            0.06454940000548959
+          ],
+          "tokens": 23,
+          "tokens_per_s": 367.9087586183893
+        },
+        "decode_4steps": {
+          "median_s": 0.15929460001643747,
+          "times_s": [
+            0.16779820001102053,
+            0.15185439999913797,
+            0.15929460001643747
+          ],
+          "tokens_per_s": 25.110706826140017
+        }
+      },
+      "peak_memory_bytes_combined_evaluation_after_timing": 1124360192
+    },
+    "identity_custom": {
+      "expert_fp32_bytes": 283115520,
+      "nonexpert_param_bytes": 116153856,
+      "full_model_fp32_param_bytes": 399269376,
+      "full_model_param_bytes": 399269376,
+      "compact_bytes_codec_nbytes": 0,
+      "serialized_bytes": 0,
+      "serialized_method": "empty",
+      "compression_ratio_vs_fp32_experts": null,
+      "full_model_compression_ratio_vs_fp32": 3.43741817749038,
+      "full_model_bytes_with_serialized_experts": 116153856,
+      "peak_memory_bytes_combined_evaluation": 1155547136,
+      "peak_memory_note": "combined_evaluation_peak: originals + teacher logits + compact variant all retained in this process; NOT a deployment footprint",
+      "quality_vs_fp32_teacher": {
+        "n_tokens": 409,
+        "nll": 7.538554445747058,
+        "perplexity": 1879.1117029809548,
+        "top1_teacher_agreement": 1.0,
+        "kl_teacher_mean": -7.355557024104761e-09
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.052127899980405346,
+          "times_s": [
+            0.05210349999833852,
+            0.0574866000097245,
+            0.052127899980405346
+          ],
+          "tokens": 23,
+          "tokens_per_s": 441.2224549357561
+        },
+        "decode_4steps": {
+          "median_s": 0.14392220001900569,
+          "times_s": [
+            0.1369346000137739,
+            0.1559175000002142,
+            0.14392220001900569
+          ],
+          "tokens_per_s": 27.792793602875573
+        }
+      },
+      "peak_memory_bytes_combined_evaluation_after_timing": 1158062080
+    },
+    "int4_group64": {
+      "expert_fp32_bytes": 283115520,
+      "nonexpert_param_bytes": 116153856,
+      "full_model_fp32_param_bytes": 399269376,
+      "full_model_param_bytes": 153755136,
+      "compact_bytes_codec_nbytes": 37601280,
+      "serialized_bytes": 37643520,
+      "serialized_method": "core_save_safetensors",
+      "compression_ratio_vs_fp32_experts": 7.529411764705882,
+      "full_model_compression_ratio_vs_fp32": 2.5967872448826683,
+      "full_model_bytes_with_serialized_experts": 153797376,
+      "peak_memory_bytes_combined_evaluation": 1256701952,
+      "peak_memory_note": "combined_evaluation_peak: originals + teacher logits + compact variant all retained in this process; NOT a deployment footprint",
+      "quality_vs_fp32_teacher": {
+        "n_tokens": 409,
+        "nll": 7.533991955894713,
+        "perplexity": 1870.557803283348,
+        "top1_teacher_agreement": 0.8141809290953546,
+        "kl_teacher_mean": 0.029319501229195258
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.20207570001366548,
+          "times_s": [
+            0.23391260000062175,
+            0.20207570001366548,
+            0.18038820000947453
+          ],
+          "tokens": 23,
+          "tokens_per_s": 113.81873227926273
+        },
+        "decode_4steps": {
+          "median_s": 0.41810670000268146,
+          "times_s": [
+            0.3601511000015307,
+            0.5232609999948181,
+            0.41810670000268146
+          ],
+          "tokens_per_s": 9.566935904098994
+        }
+      },
+      "peak_memory_bytes_combined_evaluation_after_timing": 1264762880
+    },
+    "shared_rank64": {
+      "expert_fp32_bytes": 283115520,
+      "nonexpert_param_bytes": 116153856,
+      "full_model_fp32_param_bytes": 399269376,
+      "full_model_param_bytes": 122159616,
+      "compact_bytes_codec_nbytes": 6005760,
+      "serialized_bytes": 6039920,
+      "serialized_method": "core_save_safetensors",
+      "compression_ratio_vs_fp32_experts": 47.14066496163683,
+      "full_model_compression_ratio_vs_fp32": 3.2684236335516967,
+      "full_model_bytes_with_serialized_experts": 122193776,
+      "peak_memory_bytes_combined_evaluation": 1276407808,
+      "peak_memory_note": "combined_evaluation_peak: originals + teacher logits + compact variant all retained in this process; NOT a deployment footprint",
+      "quality_vs_fp32_teacher": {
+        "n_tokens": 409,
+        "nll": 10.36841189657272,
+        "perplexity": 31837.874961519443,
+        "top1_teacher_agreement": 0.02689486552567237,
+        "kl_teacher_mean": 3.1574466210997194
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.08854290001909249,
+          "times_s": [
+            0.08357810002053156,
+            0.0924224000191316,
+            0.08854290001909249
+          ],
+          "tokens": 23,
+          "tokens_per_s": 259.7610875071916
+        },
+        "decode_4steps": {
+          "median_s": 0.30657179999980144,
+          "times_s": [
+            0.3249956000072416,
+            0.30657179999980144,
+            0.2319180999766104
+          ],
+          "tokens_per_s": 13.047514481118585
+        }
+      },
+      "peak_memory_bytes_combined_evaluation_after_timing": 1277595648
+    },
+    "shared_rank128": {
+      "expert_fp32_bytes": 283115520,
+      "nonexpert_param_bytes": 116153856,
+      "full_model_fp32_param_bytes": 399269376,
+      "full_model_param_bytes": 128165376,
+      "compact_bytes_codec_nbytes": 12011520,
+      "serialized_bytes": 12045920,
+      "serialized_method": "core_save_safetensors",
+      "compression_ratio_vs_fp32_experts": 23.570332480818415,
+      "full_model_compression_ratio_vs_fp32": 3.1152670749391786,
+      "full_model_bytes_with_serialized_experts": 128199776,
+      "peak_memory_bytes_combined_evaluation": 1282842624,
+      "peak_memory_note": "combined_evaluation_peak: originals + teacher logits + compact variant all retained in this process; NOT a deployment footprint",
+      "quality_vs_fp32_teacher": {
+        "n_tokens": 409,
+        "nll": 9.401285670497307,
+        "perplexity": 12103.932399701185,
+        "top1_teacher_agreement": 0.06601466992665037,
+        "kl_teacher_mean": 2.2136543479117323
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.11215150001225993,
+          "times_s": [
+            0.11256829998455942,
+            0.10112209999351762,
+            0.11215150001225993
+          ],
+          "tokens": 23,
+          "tokens_per_s": 205.07973587054775
+        },
+        "decode_4steps": {
+          "median_s": 0.2685769999807235,
+          "times_s": [
+            0.2685769999807235,
+            0.25638410000829026,
+            0.2869338000018615
+          ],
+          "tokens_per_s": 14.893308065422918
+        }
+      },
+      "peak_memory_bytes_combined_evaluation_after_timing": 1289207808
+    },
+    "shared_rank192": {
+      "expert_fp32_bytes": 283115520,
+      "nonexpert_param_bytes": 116153856,
+      "full_model_fp32_param_bytes": 399269376,
+      "full_model_param_bytes": 134171136,
+      "compact_bytes_codec_nbytes": 18017280,
+      "serialized_bytes": 18051920,
+      "serialized_method": "core_save_safetensors",
+      "compression_ratio_vs_fp32_experts": 15.713554987212277,
+      "full_model_compression_ratio_vs_fp32": 2.9758216849263315,
+      "full_model_bytes_with_serialized_experts": 134205776,
+      "peak_memory_bytes_combined_evaluation": 1295187968,
+      "peak_memory_note": "combined_evaluation_peak: originals + teacher logits + compact variant all retained in this process; NOT a deployment footprint",
+      "quality_vs_fp32_teacher": {
+        "n_tokens": 409,
+        "nll": 8.598506601049149,
+        "perplexity": 5423.554010567234,
+        "top1_teacher_agreement": 0.16381418092909536,
+        "kl_teacher_mean": 1.2637692010781585
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.13699550001183525,
+          "times_s": [
+            0.16312660000403412,
+            0.13699550001183525,
+            0.13055559998610988
+          ],
+          "tokens": 23,
+          "tokens_per_s": 167.88872625752668
+        },
+        "decode_4steps": {
+          "median_s": 0.35788689999026246,
+          "times_s": [
+            0.3446231000125408,
+            0.35788689999026246,
+            0.515359199984232
+          ],
+          "tokens_per_s": 11.17671532573233
+        }
+      },
+      "peak_memory_bytes_combined_evaluation_after_timing": 1324699648
+    }
+  },
+  "model_byte_accounting": {
+    "expert_param_bytes": 283115520,
+    "nonexpert_param_bytes": 116153856,
+    "full_param_bytes": 399269376,
+    "note": "named_parameters(remove_duplicate=True): tied embed/lm_head counted once; experts are the only replaced params"
+  },
+  "equivalence_identity_custom_vs_fp32_max_abs_logit_diff": 5.7220458984375e-06,
+  "equivalence_tolerance_max_abs": 0.0001,
+  "failures": []
+}

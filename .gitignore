@@ -1,0 +1,51 @@
+# Local agent state and private working files
+.neoxider_agents/
+PLAN.md
+.local/
+local/
+disk-audit*.md
+*disk_audit*.md
+personal-report*.md
+.env
+.env.*
+!.env.example
+*.local
+*.key
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+build/
+dist/
+
+# Models, cached data and large experiment outputs
+.cache/
+cache/
+models/
+checkpoints/
+artifacts/
+*.gguf
+*.safetensors
+*.pt
+*.pth
+*.bin
+*.npz
+*.npy
+*.log
+
+# Publish only curated anonymized result reports here
+results/*
+!results/*.json
+!results/*.md
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
