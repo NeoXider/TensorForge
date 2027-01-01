@@ -126,7 +126,7 @@ In the [complete TinyMoE runtime evaluation](results/benchmark_native_model_fact
 
 - [Nonlinear mixed bases](docs/mixture-basis.md): on one real projection bank, two compact bases lowered normalized weight SSE from 0.6142 (shared rank128) to 0.3391 at 940096 bytes vs 313344; INT4 achieved 0.0117 at 1253376 bytes. [Raw slice measurement](results/benchmark_mixture_slice_cpu.json).
 
-- [Tensor archive v1/v2](docs/archive-format.md) supports lossless passthrough, packed INT4, shared bases, vector codebooks and hybrid corrections with lazy tensor and selected-expert linear access.
+- [Tensor archive v1/v2/v3](docs/archive-format.md) supports lossless passthrough, packed INT4, input/output shared bases, vector codebooks and both hybrid orientations with lazy tensor and selected-expert linear access.
 
 - [Private two-bit residual corrections](docs/residual-method.md) preserve expert identities and are available for the next matched-budget ablation.
 - [CUDA setup and Granite MoE benchmark](docs/cuda-setup.md) cover the pinned 1.3B checkpoint, adapter and repeatable GPU commands.

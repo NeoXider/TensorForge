@@ -1,4 +1,4 @@
-# TensorForge structural archive format (v1 and v2)
+# TensorForge structural archive format (v1, v2 and v3)
 
 `tensorforge/archive.py` defines a versioned, architecture-independent container
 for named tensors. It is a **structural converter and lazy tensor/linear
@@ -38,11 +38,13 @@ factors; wiring it into a model remains the caller's responsibility.
 ## Manifest (`manifest.json`)
 
 Archives using only raw, INT4 and shared-basis rules retain the original
-version 1 layout. An archive requested with a vector codebook or hybrid rule
-uses version 2, including archives whose new rules selected only raw
-fallbacks. Readers accept both versions, and v1 rejects v2 representation
-names. Older readers reject v2 explicitly instead of interpreting a new
-payload as a legacy codec.
+version 1 layout. An archive requested with an input-side vector codebook or
+hybrid rule uses version 2, including archives whose new rules select only
+raw fallbacks. Any output-oriented rule selects version 3, including raw-only
+fallbacks from that rule. Readers accept all three versions and validate the
+representation allowlist for each version, including rule metadata on
+raw-only archives. Version 3 supports mixed output-oriented and existing
+representations. Earlier readers reject version 3.
 
 ```json
 {
@@ -88,18 +90,25 @@ Representations:
 | `shared_basis` | `SharedBasis.save` (`tensorforge-shared-basis-v1`) | `view_shape`, `rank`, `group_size`, `quantize`, `quant_group_size`, `actual_ranks` |
 | `vector_codebook` (v2) | `VectorCodebook.save` (`tensorforge-vector-codebook-v1`) | `view_shape`, `block_size`, `scale_group_size`, `codebook_size`, `stages` |
 | `quantized_correction` (v2) | `QuantizedCorrection.save` (`tensorforge-quantized-correction-v1`) | vector codebook and shared-basis fields, plus `order`; `quantize` is true |
+| `output_shared_basis` (v3) | `OutputSharedBasis.save` (`tensorforge-output-shared-basis-v1`) | shared-basis fields, `orientation="output"`, `stored_nbytes` |
+| `output_quantized_correction` (v3) | `OutputQuantizedCorrection.save` (`tensorforge-output-vq-correction-v1`) | vector codebook and shared-basis fields, `orientation="output"`, `order="base-first"`, `stored_nbytes`, `base_nbytes`, `correction_nbytes`; `quantize` is true |
 
 `view_shape` is the 2D `[out,in]` or 3D `[E,out,in]` layout used for
 compression/projection; it equals `shape` unless an explicit reshape was
-requested.
+requested. Version 3 output codecs record actual stored tensor payload bytes
+separately from file bytes. The hybrid records both component sizes. The
+reader validates expected bytes from the stored factor and VQ geometry, then
+checks decoded codec metadata and actual packed bytes on lazy access.
 
 ## Encoding policy
 
 By default **all tensors are stored raw**. Compression requires an explicit
 `Rule` (fullmatch regex on the logical name), via `pack(rules=[...])`,
 `rank128(pattern, ...)`, `int4(pattern, ...)`, `vector_codebook(pattern, ...)`,
-or `quantized_correction(pattern, ...)`. CLI selection uses `--int4`,
-`--rank128`, `--vector-codebook`, `--quantized-correction`, and `--dims3`.
+`quantized_correction(pattern, ...)`, `output_rank128(pattern, ...)`, or
+`output_quantized_correction(pattern, ...)`. CLI selection uses `--int4`,
+`--rank128`, `--vector-codebook`, `--quantized-correction`,
+`--output-rank128`, `--output-quantized-correction`, and `--dims3`.
 Rules are tested in order; the first match
 wins. Convenient defaults: `rank=128` for shared basis, `group_size=4` experts
 per shared basis group, `quant_group_size=64` for INT4 groups; each rule can
@@ -112,7 +121,7 @@ Eligibility and raw fallback (recorded as `details.raw_reason`):
   preserved raw. Unrecognized safetensors dtypes are rejected explicitly.
 - Only 2D `[out,in]` and 3D `[E,out,in]` floating tensors are compressed; all
   other ranks remain raw (`unsupported_dims`).
-- 3D shared-basis, vector-codebook and hybrid rules require the user to
+- 3D input/output shared-basis, vector-codebook and hybrid rules require the user to
   declare `dims=3` (CLI `--dims3 REGEX` using the same regex as the selection)
   to acknowledge explicit expert-stack semantics `[E,out,in]`; otherwise the
   tensor is preserved raw (`requires_explicit_dims3`). There is no inference of
@@ -121,6 +130,11 @@ Eligibility and raw fallback (recorded as `details.raw_reason`):
   rank to `min(rank, in, group_experts * out)`; the effective per-group ranks
   are recorded in `actual_ranks`. The hybrid uses the same rank layout with
   packed INT4 correction factors.
+- Output-side v3 bases store shared U `[out,rank]` and private C `[rank,in]`
+  directly in their deployed orientation. Rank clamps to
+  `min(rank, out, group_experts * in)`. The output hybrid fits VQ on original
+  weights and output-side factors on its actual decoded residual. Output
+  shared bases support FP16 or INT4; output hybrids use INT4 factors.
 
 New vector-codebook rules default to block size 8, scale-group size 64,
 256 entries, one quantization stage, seed 0, 4096 sampled blocks, six
@@ -131,9 +145,9 @@ to `order="base-first"` (fit VQ on original weights then shared factors on
 its actual decoded residual); `order="factor-first"` reverses the fitting
 order. Archive conversion uses weight-space fitting only and needs no
 activation calibration data. The hybrid always stores INT4 factors; the
-legacy `--fp16-factors` option applies to `shared_basis`. Fit options are
-recorded in v2 rule metadata, and the actual stored geometry is recorded in
-each payload's `details`.
+`--fp16-factors` option applies to both nonhybrid shared-basis orientations.
+Fit options are recorded in v2/v3 rule metadata, and the actual stored
+geometry is recorded in each payload's `details`.
 
 ```python
 from tensorforge.archive import pack, vector_codebook, quantized_correction
@@ -151,10 +165,34 @@ Equivalent CLI selection for the hybrid expert bank (one command):
 python -m tensorforge.archive pack weights.safetensors compressed --quantized-correction "experts\.down_proj" --dims3 "experts\.down_proj" --rank 128 --group-size 4 --block-size 8 --scale-group-size 64 --codebook-size 128 --stages 1 --correction-order base-first
 ```
 
+Output-side archive conversion uses the streamed weight-space fitter on the
+explicit tensor view. The randomized sketch uses oversample 32, one power
+iteration, seed 0, and 128-row source chunks by default. These settings are
+recorded in each output rule. The existing per-tensor archive source loads
+the current weight tensor before constructing its row source; v3 does not
+introduce a full-model runtime. Output-oriented compression is experimental,
+and its model quality depends on the selected weights and calibration method.
+
+```python
+from tensorforge.archive import pack, output_rank128, output_quantized_correction
+
+pack("weights.safetensors", "output_compressed", rules=[
+    output_rank128(r"projection\.weight", rank=128, group_size=4),
+    output_quantized_correction(r"experts\.gate_up_proj", dims=3,
+                                rank=128, group_size=16, block_size=8),
+])
+```
+
+```text
+python -m tensorforge.archive pack weights.safetensors output_compressed --output-quantized-correction "experts\.gate_up_proj" --dims3 "experts\.gate_up_proj" --rank 128 --group-size 16 --block-size 8 --output-oversample 32 --output-power-iterations 1 --output-row-chunk 128
+```
+
 Additional fit controls are `--vq-seed`, `--vq-sample-size`,
-`--vq-iterations` and `--vq-chunk-size`. A standalone `--dims3 REGEX` retains
+`--vq-iterations` and `--vq-chunk-size`. The seed also controls the output
+basis sketch. Output hybrids always use base-first fitting; the original
+`--correction-order` controls the input-side hybrid. A standalone `--dims3 REGEX` retains
 the original meaning of selecting a 3D shared-basis rule. The CLI orders
-INT4, shared-basis, vector-codebook and hybrid rules before standalone
+INT4, input shared-basis, vector-codebook, input hybrid, output shared-basis and output hybrid rules before standalone
 `--dims3` rules; API rules are evaluated in supplied order.
 
 Generic rank-2+ reshape: the global `pack(..., reshape={pattern: shape})`
@@ -199,8 +237,12 @@ dtypes must agree with the manifest before reconstruction.
 - `quantized_correction`: lazily loads both namespaced components and checks
   their actual shapes, rank, group settings, vector geometry and fitting order
   against the manifest. `apply_linear` adds the selected vector projection
-  and direct shared-factor projection. Neither path reconstructs the whole
-  expert bank for a single projection; `read_tensor` reconstructs all experts.
+  and direct shared-factor projection. `read_tensor` reconstructs all experts.
+- `output_shared_basis`: loads the separate output-side format and executes
+  `x @ C.T @ U.T` for a selected expert via the actual deployed factors.
+- `output_quantized_correction`: loads namespaced VQ and output factors,
+  validates geometry and component bytes, and adds their direct selected
+  projections. `read_tensor` can reconstruct the full logical weight bank.
 
 `inspect_archive(path)` returns a JSON-serializable manifest summary without
 loading payload tensors. The CLI provides `pack`, `inspect`, and `unpack`.

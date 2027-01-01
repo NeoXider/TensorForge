@@ -875,3 +875,212 @@ def test_unpack_exclusive_publication_and_separate_paths(tmp_path, small_source,
         unpack(out, path)
     assert path.read_bytes() == b"already present"
     assert not list(tmp_path.glob(".tensorforge-unpack-*"))
+
+
+def _output_rule(mode, pattern, *, dims=None, reshape=None):
+    options = dict(rank=6, group_size=2, quant_group_size=3, oversample=2,
+                   power_iterations=1, seed=13, row_chunk=2, dims=dims, reshape=reshape)
+    if mode in ("shared", "shared-int4"):
+        return archive.output_rank128(pattern, quantize=mode == "shared-int4", **options)
+    return archive.output_quantized_correction(pattern, block_size=3, scale_group_size=5, codebook_size=7,
+                                                stages=2, sample_size=40, iterations=2, chunk_size=7, **options)
+
+
+@pytest.mark.parametrize("mode", ["shared", "shared-int4", "hybrid"])
+def test_v3_output_codecs_actual_orientation_bytes_and_reshape(tmp_path, mode):
+    rng = torch.Generator().manual_seed(7)
+    weights = {
+        "dense": torch.randn(9, 4, generator=rng).half(),
+        "bank": torch.randn(3, 9, 2, generator=rng).bfloat16(),
+        "reshape3": torch.randn(2, 3, 4, 5, generator=rng),
+        "reshape2": torch.randn(2, 3, 4, generator=rng),
+        "unacknowledged": torch.randn(3, 9, 2, generator=rng),
+        "integer": torch.ones(3, 4, dtype=torch.int64),
+        "bias": torch.zeros(4),
+    }
+    source = _write_source(tmp_path / "source.safetensors", weights)
+    out = tmp_path / "output_archive"
+    manifest = pack(source, out, rules=[_output_rule(mode, "dense|reshape2|unacknowledged|integer|bias"),
+                                       _output_rule(mode, "bank", dims=3),
+                                       _output_rule(mode, "reshape3", dims=3, reshape=(6, 4, 5))],
+                    reshape={"reshape2": (6, 4)})
+    assert manifest["version"] == archive.OUTPUT_FORMAT_VERSION == 3
+    assert manifest["serialized_bytes"] == manifest["payload_bytes"] + (out / archive.MANIFEST_NAME).stat().st_size
+    assert manifest["payload_bytes"] == sum((out / item["path"]).stat().st_size for item in manifest["payloads"])
+    assert all(record["oversample"] == 2 and record["power_iterations"] == 1 and record["row_chunk"] == 2
+               and record["seed"] == 13 for record in manifest["options"]["rules"])
+    entries = {item["name"]: item for item in manifest["tensors"]}
+    payloads = {item["id"]: item for item in manifest["payloads"]}
+    rep = "output_shared_basis" if mode != "hybrid" else "output_quantized_correction"
+    codec_type = archive.OutputSharedBasis if mode != "hybrid" else archive.OutputQuantizedCorrection
+    with open_archive(out) as opened:
+        assert opened.version == 3
+        assert opened.tensor_info("bank").details["actual_ranks"] == [4, 2]
+        for name, reason in (("unacknowledged", "requires_explicit_dims3"), ("integer", "nonfloating"), ("bias", "unsupported_dims")):
+            assert entries[name]["details"]["raw_reason"] == reason
+            torch.testing.assert_close(opened.read_tensor(name), weights[name], rtol=0, atol=0)
+        for name in ("dense", "bank", "reshape2", "reshape3"):
+            entry = entries[name]
+            assert entry["representation"] == rep
+            details = entry["details"]
+            stored = codec_type.load(out / payloads[entry["payload"]]["path"])
+            view = tuple(details["view_shape"])
+            factors = stored if mode != "hybrid" else stored.correction
+            assert details["orientation"] == "output" and details["stored_nbytes"] == stored.nbytes
+            assert tuple(details["actual_ranks"]) == factors.ranks
+            assert details["quantize"] == (mode != "shared")
+            if mode == "hybrid":
+                assert details["base_nbytes"] == stored.base.nbytes
+                assert details["correction_nbytes"] == stored.correction.nbytes
+                assert details["order"] == "base-first"
+            for group, rank in zip(factors.groups, factors.ranks, strict=True):
+                assert group.basis.shape == (view[-2], rank)
+                assert all(c.shape == (rank, view[-1]) for c in group.coefficients)
+            actual = opened.read_tensor(name)
+            assert actual.shape == weights[name].shape and actual.dtype == weights[name].dtype
+            count = 1 if len(view) == 2 else view[0]
+            decoded = torch.stack([stored.expert_weight(idx, actual.dtype) for idx in range(count)])
+            torch.testing.assert_close(actual, decoded.reshape(actual.shape), rtol=0, atol=0)
+            for idx in range(count):
+                x = torch.randn(2, 3, view[-1], generator=rng)
+                direct = opened.apply_linear(name, x, expert_idx=idx)
+                torch.testing.assert_close(direct, stored.apply(idx, x), rtol=0, atol=0)
+                torch.testing.assert_close(direct, F.linear(x, stored.expert_weight(idx)), rtol=2e-5, atol=2e-5)
+    restored = tmp_path / "output_reconstructed.safetensors"
+    unpack(out, restored)
+    with open_archive(out) as opened:
+        for name, tensor in load_file(str(restored)).items():
+            torch.testing.assert_close(tensor, opened.read_tensor(name), rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("mode", ["shared", "hybrid"])
+def test_v3_lazy_selected_apply_and_downgrade_rejected(tmp_path, small_source, monkeypatch, mode):
+    out = tmp_path / "archive"
+    pack(small_source, out, rules=[_output_rule(mode, "experts", dims=3)])
+    codec_type = archive.OutputSharedBasis if mode != "hybrid" else archive.OutputQuantizedCorrection
+    calls = []
+    actual_load = codec_type.load
+    actual_apply = codec_type.apply
+
+    def load(*args, **kwargs):
+        calls.append("load")
+        return actual_load(*args, **kwargs)
+
+    def apply(self, idx, x):
+        calls.append(idx)
+        return actual_apply(self, idx, x)
+
+    monkeypatch.setattr(codec_type, "load", load)
+    monkeypatch.setattr(codec_type, "apply", apply)
+    monkeypatch.setattr(codec_type, "expert_weight", lambda *_: pytest.fail("must use selected expert apply"))
+    with open_archive(out) as opened:
+        assert not calls
+        opened.apply_linear("experts", torch.ones(16), expert_idx=2)
+        assert calls == ["load", 2]
+    for version in (1, 2):
+        bad = shutil.copytree(out, tmp_path / f"downgrade{version}")
+        _edit_manifest(bad, lambda manifest: manifest.update(version=version))
+        with pytest.raises(ArchiveError, match="representation"):
+            open_archive(bad)
+    fallback = tmp_path / "fallback"
+    result = pack(small_source, fallback, rules=[_output_rule(mode, "experts")])
+    assert result["version"] == 3 and all(item["representation"] == "raw" for item in result["tensors"])
+    with open_archive(fallback) as opened:
+        assert opened.version == 3
+    _edit_manifest(fallback, lambda manifest: manifest.update(version=2))
+    with pytest.raises(ArchiveError, match="rule representation"):
+        open_archive(fallback)
+
+
+def test_v3_manifest_output_fields_rules_and_lazy_payload_format(tmp_path, small_source):
+    out = tmp_path / "v3"
+    manifest = pack(small_source, out, rules=[_output_rule("hybrid", "w2")])
+    for key, value, match in (("orientation", "input", "orientation"), ("stored_nbytes", 1, "stored bytes"),
+                              ("base_nbytes", 1, "component bytes"), ("actual_ranks", [1], "actual_ranks"),
+                              ("order", "factor-first", "base-first"), ("unexpected", 1, "details")):
+        bad = shutil.copytree(out, tmp_path / f"bad_{key}")
+        _edit_manifest(bad, lambda m: next(t for t in m["tensors"] if t["name"] == "w2")["details"].update({key: value}))
+        with pytest.raises(ArchiveError, match=match):
+            open_archive(bad)
+    bad = shutil.copytree(out, tmp_path / "bad_rule")
+    _edit_manifest(bad, lambda m: m["options"]["rules"][0].pop("row_chunk"))
+    with pytest.raises(ArchiveError, match="rule fields"):
+        open_archive(bad)
+    bad = shutil.copytree(out, tmp_path / "rule_mismatch")
+    _edit_manifest(bad, lambda m: m["options"]["rules"][0].update(group_size=3))
+    with pytest.raises(ArchiveError, match="factor settings"):
+        open_archive(bad)
+    # Replace the actual payload with an input-oriented hybrid. Byte and hash
+    # receipts are updated, but the distinct v3 metadata must still fail lazily.
+    bad = shutil.copytree(out, tmp_path / "wrong_payload_type")
+    logical = next(t for t in manifest["tensors"] if t["name"] == "w2")
+    pid = logical["payload"]
+    payload = next(p for p in manifest["payloads"] if p["id"] == pid)
+    path = bad / payload["path"]
+    replacement = archive.fit_quantized_correction(load_file(str(small_source))["w2"], rank=6, group_size=2,
+                                                    quant_group_size=3, block_size=3, scale_group_size=5,
+                                                    codebook_size=7, stages=2, sample_size=40, iterations=2, chunk_size=7)
+    replacement.save(path)
+
+    def repair_receipt(m):
+        entry = next(p for p in m["payloads"] if p["id"] == pid)
+        m["payload_bytes"] += path.stat().st_size - entry["bytes"]
+        entry["bytes"] = path.stat().st_size
+        entry["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+
+    _edit_manifest(bad, repair_receipt)
+    with open_archive(bad) as opened:
+        with pytest.raises(ArchiveError, match="invalid output_quantized_correction payload"):
+            opened.read_tensor("w2")
+
+
+def test_v3_cli_and_mixed_legacy_order(tmp_path, small_source, capsys):
+    out = tmp_path / "cli"
+    assert archive.main([
+        "pack", str(small_source), str(out), "--int4", "tied_a", "--output-rank128", "w2",
+        "--output-quantized-correction", "experts", "--dims3", "experts", "--rank", "2",
+        "--group-size", "2", "--quant-group-size", "3", "--fp16-factors", "--block-size", "3",
+        "--scale-group-size", "5", "--codebook-size", "7", "--vq-sample-size", "30", "--vq-iterations", "2",
+        "--vq-chunk-size", "7", "--vq-seed", "13", "--output-oversample", "2", "--output-power-iterations", "0",
+        "--output-row-chunk", "2",
+    ]) == 0
+    assert json.loads(capsys.readouterr().out)["serialized_bytes"] == inspect_archive(out)["serialized_bytes"]
+    with open_archive(out) as opened:
+        assert opened.version == 3
+        assert opened.tensor_info("w2").representation == "output_shared_basis"
+        assert opened.tensor_info("w2").details["quantize"] is False
+        assert opened.tensor_info("experts").representation == "output_quantized_correction"
+        assert opened.tensor_info("experts").details["quantize"] is True
+        assert opened.tensor_info("tied_a").representation == "packed_int4"
+    mixed = pack(small_source, tmp_path / "first_rule", rules=[int4("w2"), archive.output_rank128("w2"),
+                                                              vector_codebook("tied_a", codebook_size=4)])
+    assert mixed["version"] == 3
+    assert next(t["representation"] for t in mixed["tensors"] if t["name"] == "w2") == "packed_int4"
+
+
+def test_v3_rule_validation_and_fp16_policy():
+    for kwargs in ({"oversample": -1}, {"power_iterations": True}, {"row_chunk": 0}, {"seed": 2**64}):
+        with pytest.raises(ArchiveError):
+            archive.output_rank128("w2", **kwargs)
+    with pytest.raises(ArchiveError, match="base-first"):
+        archive.Rule("w2", "output_quantized_correction", order="factor-first")
+    with pytest.raises(ArchiveError, match="INT4 factors"):
+        archive.Rule("w2", "output_quantized_correction", quantize=False)
+
+def test_v3_hash_policy_and_malformed_safetensors_lazy_validation(tmp_path, small_source):
+    out = tmp_path / "v3_hash"
+    manifest = pack(small_source, out, rules=[_output_rule("shared-int4", "w2")])
+    target = next(item for item in manifest["tensors"] if item["name"] == "w2")["payload"]
+    modified = shutil.copytree(out, tmp_path / "null_digest")
+    _edit_manifest(modified, lambda m: next(p for p in m["payloads"] if p["id"] == target).update(sha256=None))
+    with pytest.raises(ArchiveError, match="sha256 field does not match"):
+        open_archive(modified)
+    metadata = next(p for p in manifest["payloads"] if p["id"] == target)
+    path = out / metadata["path"]
+    original = path.read_bytes()
+    path.write_bytes(b"\xff" * 8 + original[8:])
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    _edit_manifest(out, lambda m: next(p for p in m["payloads"] if p["id"] == target).update(sha256=digest))
+    with open_archive(out) as opened:
+        with pytest.raises(ArchiveError, match="invalid output_shared_basis payload"):
+            opened.read_tensor("w2")
