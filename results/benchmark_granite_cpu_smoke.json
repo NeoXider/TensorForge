@@ -1,0 +1,195 @@
+{
+  "schema": 1,
+  "model": {
+    "id": "ibm-granite/granite-3.0-1b-a400m-instruct",
+    "revision": "ffec3c35bdfd97a06f0b4cd5fcc92cd9b1584445",
+    "license": "Apache-2.0",
+    "weight_file_bytes": 2669283096
+  },
+  "environment": {
+    "device": "cpu",
+    "torch": "2.14.1+cpu",
+    "dtype": "bfloat16",
+    "threads": 2,
+    "timing_kind": "PyTorch reference, synchronized CUDA timings when applicable",
+    "group_size": 4,
+    "quant_group_size": 64
+  },
+  "evaluation": {
+    "sentences_n": 2,
+    "max_tokens_per_sentence": 64,
+    "sentences_sha256": "9068d678684698818437a1bff14f84b68987f4cbd43c6297fec31434d3cf0dab"
+  },
+  "configs": {
+    "original": {
+      "original_expert_param_bytes": 2415919104,
+      "expert_payload_bytes": 2415919104,
+      "expert_serialized_bytes": null,
+      "serialized_method": "original_tensor_payload",
+      "nonexpert_param_bytes": 253337600,
+      "model_payload_bytes": 2669256704,
+      "model_payload_compression_ratio": 1.0,
+      "model_bytes_with_serialized_experts": null,
+      "memory_metric": "cpu_rss_sample_not_peak",
+      "load_and_conversion_memory_bytes": 389840896,
+      "eval_execution_memory_bytes": 3003293696,
+      "quality_vs_original": {
+        "n_tokens": 55,
+        "nll": 2.8204653653231535,
+        "perplexity": 16.784659853594604,
+        "top1_teacher_agreement": 1.0,
+        "kl_teacher_mean": 0.0
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 2.0849734999937937,
+          "times_s": [
+            2.0849734999937937
+          ],
+          "tokens": 26,
+          "tokens_per_s": 12.470182474778406
+        },
+        "decode_4steps": {
+          "median_s": 3.2783561999967787,
+          "times_s": [
+            3.2783561999967787
+          ],
+          "tokens_per_s": 1.2201236705163185,
+          "includes_prompt_prefill": true,
+          "prompt_tokens": 26,
+          "decode_tokens": 4,
+          "token_policy": "repeat last prompt token"
+        }
+      },
+      "memory_note": "separate single model per variant; teacher logits retained on CPU only"
+    },
+    "identity_custom": {
+      "original_expert_param_bytes": 2415919104,
+      "expert_payload_bytes": 2415919104,
+      "expert_serialized_bytes": null,
+      "serialized_method": "original_tensor_payload",
+      "nonexpert_param_bytes": 253337600,
+      "model_payload_bytes": 2669256704,
+      "model_payload_compression_ratio": 1.0,
+      "model_bytes_with_serialized_experts": null,
+      "memory_metric": "cpu_rss_sample_not_peak",
+      "load_and_conversion_memory_bytes": 401858560,
+      "eval_execution_memory_bytes": 3011461120,
+      "quality_vs_original": {
+        "n_tokens": 55,
+        "nll": 2.8204653653231535,
+        "perplexity": 16.784659853594604,
+        "top1_teacher_agreement": 1.0,
+        "kl_teacher_mean": 0.0
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 2.4260272000101395,
+          "times_s": [
+            2.4260272000101395
+          ],
+          "tokens": 26,
+          "tokens_per_s": 10.717109849341893
+        },
+        "decode_4steps": {
+          "median_s": 3.2701895000063814,
+          "times_s": [
+            3.2701895000063814
+          ],
+          "tokens_per_s": 1.223170706160054,
+          "includes_prompt_prefill": true,
+          "prompt_tokens": 26,
+          "decode_tokens": 4,
+          "token_policy": "repeat last prompt token"
+        }
+      },
+      "memory_note": "separate single model per variant; teacher logits retained on CPU only",
+      "identity_max_abs_logit_diff": 0.0
+    },
+    "int4": {
+      "original_expert_param_bytes": 2415919104,
+      "expert_payload_bytes": 641728512,
+      "expert_serialized_bytes": 642134016,
+      "serialized_method": "core_save_safetensors",
+      "nonexpert_param_bytes": 253337600,
+      "model_payload_bytes": 895066112,
+      "model_payload_compression_ratio": 2.982189436303896,
+      "model_bytes_with_serialized_experts": 895471616,
+      "memory_metric": "cpu_rss_sample_not_peak",
+      "load_and_conversion_memory_bytes": 3926994944,
+      "eval_execution_memory_bytes": 4189466624,
+      "quality_vs_original": {
+        "n_tokens": 55,
+        "nll": 3.187326188520952,
+        "perplexity": 24.22357151189521,
+        "top1_teacher_agreement": 0.6909090909090909,
+        "kl_teacher_mean": 0.32929191589355467
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 5.649965300020995,
+          "times_s": [
+            5.649965300020995
+          ],
+          "tokens": 26,
+          "tokens_per_s": 4.601798173858411
+        },
+        "decode_4steps": {
+          "median_s": 8.343488599988632,
+          "times_s": [
+            8.343488599988632
+          ],
+          "tokens_per_s": 0.4794157686037289,
+          "includes_prompt_prefill": true,
+          "prompt_tokens": 26,
+          "decode_tokens": 4,
+          "token_policy": "repeat last prompt token"
+        }
+      },
+      "memory_note": "separate single model per variant; teacher logits retained on CPU only"
+    },
+    "rank128": {
+      "original_expert_param_bytes": 2415919104,
+      "expert_payload_bytes": 127008768,
+      "expert_serialized_bytes": 127317696,
+      "serialized_method": "core_save_safetensors",
+      "nonexpert_param_bytes": 253337600,
+      "model_payload_bytes": 380346368,
+      "model_payload_compression_ratio": 7.0179629111115895,
+      "model_bytes_with_serialized_experts": 380655296,
+      "memory_metric": "cpu_rss_sample_not_peak",
+      "load_and_conversion_memory_bytes": 2970259456,
+      "eval_execution_memory_bytes": 3223461888,
+      "quality_vs_original": {
+        "n_tokens": 55,
+        "nll": 13.992476029829545,
+        "perplexity": 1193589.8799834491,
+        "top1_teacher_agreement": 0.0,
+        "kl_teacher_mean": 11.542618630149148
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 2.3771120000164956,
+          "times_s": [
+            2.3771120000164956
+          ],
+          "tokens": 26,
+          "tokens_per_s": 10.937641978930559
+        },
+        "decode_4steps": {
+          "median_s": 4.379162199998973,
+          "times_s": [
+            4.379162199998973
+          ],
+          "tokens_per_s": 0.9134167261493393,
+          "includes_prompt_prefill": true,
+          "prompt_tokens": 26,
+          "decode_tokens": 4,
+          "token_policy": "repeat last prompt token"
+        }
+      },
+      "memory_note": "separate single model per variant; teacher logits retained on CPU only"
+    }
+  },
+  "failures": []
+}

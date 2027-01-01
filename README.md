@@ -67,6 +67,10 @@ On 24 new texts with exactly the same INT4 nonexpert weights, the full INT4 base
 
 With 8192 train calibration tokens and 2048 validation targets, the preselected variants were published in the [immutable test lock](results/benchmark_wikitext_test_lock.json) before fetching the official test split. On 2048 test targets, FP32 PPL was 263.54, expert-only INT4 PPL 264.71 (37.60 MB experts, teacher top-1 89.4%), and the rank-128 weight-ternary variant PPL 302.01 (29.10 MB experts, top-1 69.7%). Rank128 without residual gave PPL 503.81 and rank192 422.37. The best preselected structural variant reduced expert bytes by 22.6% but did not meet the quality target. [Validation](results/benchmark_wikitext_validation_cpu.json) · [Locked test](results/benchmark_wikitext_test_cpu.json).
 
+### Granite 1.3B full-model smoke
+
+On the pinned Granite instruct checkpoint, two fixed texts (55 scored targets) gave BF16 original 2669.26 MB / PPL 16.78, expert INT4 895.07 MB / PPL 24.22, and shared rank128 380.35 MB / PPL 1,193,589.88 with zero teacher top-1 agreement. The unmodified adapter matched original logits exactly. Rank128 compressed the original expert tensors dramatically but was unusable on this functional smoke. Two CPU threads, one timing repeat, fixed BF16 nonexperts; no general quality conclusion from two texts. [Actual larger-model report](results/benchmark_granite_cpu_smoke.json).
+
 ## Experiment tools
 
 - [Granite 1.3B transfer slice](results/benchmark_granite_slice_cpu.json): all 32 expert down projections and router, raw BF16 33.62 MB, INT4 8.98 MB (relative SSE 0.0124), shared rank128 2.57 MB (SSE 0.5948). This verifies another architecture's tensor codec, without full-model quality evidence.
