@@ -94,7 +94,9 @@ def _pooled_cholesky(
     return chol
 
 
-def _weighted_basis(weights: torch.Tensor, chol: torch.Tensor, rank: int) -> torch.Tensor:
+def _weighted_basis(
+    weights: torch.Tensor, chol: torch.Tensor, rank: int, orthonormalize: bool = False
+) -> torch.Tensor:
     """Select B so that A_i B approximates W_i in the pooled covariance norm.
 
     If C = LL.T, ||(W - AB)L||_F^2 is the pooled weighted error. We find
@@ -117,6 +119,13 @@ def _weighted_basis(weights: torch.Tensor, chol: torch.Tensor, rank: int) -> tor
     _, vectors = torch.linalg.eigh(gram)
     whitened = vectors[:, -rank:].flip(-1)
     basis = torch.linalg.solve_triangular(chol.T, whitened, upper=True).T
+    if orthonormalize:
+        # The unwhitened rows can be almost parallel even though the
+        # whitened vectors were orthonormal. QR changes their coordinates
+        # within the same span before encoding, limiting coefficient
+        # amplification without changing the ideal representable subspace.
+        q, _ = torch.linalg.qr(basis.T, mode="reduced")
+        return q.T.contiguous()
     return torch.nn.functional.normalize(basis, dim=-1).contiguous()
 
 
@@ -200,6 +209,7 @@ def activation_factorize_group(
     *,
     quant_group_size: int = 64,
     ridge: float = 1e-4,
+    orthonormalize: bool = False,
 ) -> SharedBasis:
     """Fit contiguous expert groups with activation-weighted shared subspaces.
 
@@ -207,6 +217,10 @@ def activation_factorize_group(
     matrix can be reused for all experts, or supply a sequence of different
     sample matrices. Missing/empty per-expert samples use regular weight-space
     fitting; wholly missing groups fall back to the original factorization.
+
+    Set orthonormalize=True to encode orthonormal coordinates in the learned
+    unwhitened subspace instead of normalizing rows independently. This is
+    an opt-in conditioning experiment; False reproduces the initial method.
 
     Uses the same payload format, direct apply() operator, and safetensors
     serialization as factorize_group. With finite calibration and a nonzero
@@ -216,6 +230,8 @@ def activation_factorize_group(
                         (quant_group_size, "quant_group_size")):
         if type(value) is not int or value <= 0:
             raise ValueError(f"{name} must be a positive integer")
+    if type(orthonormalize) is not bool:
+        raise ValueError("orthonormalize must be boolean")
     if type(quantize) is not bool:
         raise ValueError("quantize must be boolean")
     if not isinstance(ridge, (int, float)) or not math.isfinite(ridge) or ridge <= 0:
@@ -244,7 +260,7 @@ def activation_factorize_group(
 
         if not torch.isfinite(members).all().item():
             raise ValueError("weights must be finite")
-        basis = _weighted_basis(members, chol, actual_rank)
+        basis = _weighted_basis(members, chol, actual_rank, orthonormalize)
         stored_basis = _store_matrix(basis, quantize, quant_group_size)
         encoded_basis = _matrix_dtype(stored_basis, torch.float32)
         coefficients = _fit_coefficients(

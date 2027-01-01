@@ -91,3 +91,31 @@ def test_validate_bad_calibration_and_ridge():
         activation_factorize_group(weights, torch.tensor([[float("nan"), 1.0, 0.0]]))
     with pytest.raises(ValueError, match="ridge"):
         activation_factorize_group(weights, torch.ones(1, 3), ridge=0.0)
+
+def test_qr_coordinates_preserve_the_learned_subspace_before_quantization():
+    from tensorforge.activation import _weighted_basis
+
+    generator = torch.Generator().manual_seed(941)
+    weights = torch.randn(3, 10, 8, generator=generator)
+    chol = torch.diag(torch.tensor([0.001, 0.02, 0.2, 0.7, 1.0, 1.0, 1.5, 2.0]))
+    default = _weighted_basis(weights, chol, 4)
+    conditioned = _weighted_basis(weights, chol, 4, orthonormalize=True)
+    torch.testing.assert_close(conditioned @ conditioned.T, torch.eye(4), atol=1e-6, rtol=1e-6)
+    torch.testing.assert_close(default @ (conditioned.T @ conditioned), default,
+                               atol=2e-6, rtol=2e-6)
+
+
+def test_qr_activation_variant_preserves_storage_and_applies_directly():
+    weights = torch.randn(3, 8, 6, generator=torch.Generator().manual_seed(12))
+    samples = torch.randn(3, 24, 6, generator=torch.Generator().manual_seed(19))
+    first = activation_factorize_group(weights, samples, rank=3, group_size=2)
+    conditioned = activation_factorize_group(
+        weights, samples, rank=3, group_size=2, orthonormalize=True, ridge=1e-2,
+    )
+    assert conditioned.nbytes == first.nbytes
+    assert conditioned.ranks == first.ranks
+    for idx in range(3):
+        torch.testing.assert_close(conditioned.apply(idx, samples[idx]),
+                                   F.linear(samples[idx], conditioned.expert_weight(idx)))
+    with pytest.raises(ValueError, match="orthonormalize"):
+        activation_factorize_group(weights, samples, orthonormalize=1)

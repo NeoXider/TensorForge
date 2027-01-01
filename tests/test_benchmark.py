@@ -1,7 +1,9 @@
 """Lightweight tests: fake codec, no checkpoint download, no GPU."""
 import re
+import hashlib
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -102,27 +104,103 @@ def test_pinned_revision_and_caps():
     assert br.MAX_DOWNLOAD_BYTES <= 450 * 1024 * 1024
     src = Path(br.__file__).read_text(encoding="utf-8")
     assert "trust_remote_code=False" in src
-    assert "--approve-load" in src
+    assert "use_safetensors=True" in src
+    assert "pytorch_model.bin" not in br.PINNED_FILES
 
 
 def test_check_repo_rejects_bad_revision_and_oversize():
     with pytest.raises(ValueError):
         br.check_repo(br.MODEL_ID, "main", info_fn=lambda r, rev: (0, {"config.json"}))
-    big = lambda r, rev: (br.MAX_DOWNLOAD_BYTES + 1,
-                          {"config.json", "tokenizer.json", "model.safetensors"})
+    with pytest.raises(ValueError):
+        br.check_repo("wrong/repo", br.PINNED_REVISION, info_fn=lambda r, rev: (0, set()))
+    names = set(br.PINNED_FILES)
+    big = lambda r, rev: (br.MAX_DOWNLOAD_BYTES + 1, names)
     with pytest.raises(ValueError):
         br.check_repo(br.MODEL_ID, br.PINNED_REVISION, info_fn=big)
-    ok = lambda r, rev: (1000, {"config.json", "tokenizer.json", "model.safetensors"})
+    with pytest.raises(ValueError):
+        br.check_repo(br.MODEL_ID, br.PINNED_REVISION, info_fn=lambda r, rev: (None, names))
+    with pytest.raises(ValueError):
+        br.check_repo(br.MODEL_ID, br.PINNED_REVISION, info_fn=lambda r, rev: (1000, {"config.json"}))
+    ok = lambda r, rev: (1000, names)
     assert br.check_repo(br.MODEL_ID, br.PINNED_REVISION, info_fn=ok)["total_bytes"] == 1000
+
+
+@pytest.fixture
+def pinned_fixture(tmp_path, monkeypatch):
+    repo = tmp_path / f"models--{br.MODEL_ID.replace('/', '--')}"
+    snapshot = repo / "snapshots" / br.PINNED_REVISION
+    snapshot.mkdir(parents=True)
+    config = b'{"a": 1}'
+    weights = b"fixture weights"
+    expected = {
+        "config.json": (len(config), "git-blob",
+                        hashlib.sha1(f"blob {len(config)}\0".encode() + config).hexdigest()),
+        "model.safetensors": (len(weights), "sha256", hashlib.sha256(weights).hexdigest()),
+    }
+    monkeypatch.setattr(br, "PINNED_FILES", expected)
+    (snapshot / "config.json").write_bytes(config)
+    (snapshot / "model.safetensors").write_bytes(weights)
+    return tmp_path, snapshot
+
+
+def test_local_only_never_queries_repo(monkeypatch, pinned_fixture):
+    cache, snapshot = pinned_fixture
+    seen = []
+
+    def reject_metadata(*args, **kwargs):
+        pytest.fail("local-only requested remote metadata")
+
+    def fake_download(model, **kwargs):
+        seen.append((model, kwargs))
+        return str(snapshot)
+
+    monkeypatch.setattr(br, "check_repo", reject_metadata)
+    monkeypatch.setitem(sys.modules, "huggingface_hub", SimpleNamespace(snapshot_download=fake_download))
+    assert br.download_pinned(str(cache), local_only=True) == str(snapshot)
+    assert seen == [(br.MODEL_ID, {
+        "revision": br.PINNED_REVISION,
+        "cache_dir": str(cache),
+        "local_files_only": True,
+        "allow_patterns": sorted(br.PINNED_FILES),
+    })]
+
+
+def test_pinned_snapshot_rejects_changes(tmp_path, pinned_fixture):
+    cache, snapshot = pinned_fixture
+    br.verify_snapshot(str(snapshot), str(cache))
+    with pytest.raises(ValueError, match="pinned cache snapshot"):
+        br.verify_snapshot(str(cache), str(cache))
+    (snapshot / "extra.json").write_bytes(b"{}")
+    with pytest.raises(ValueError, match="unexpected files"):
+        br.verify_snapshot(str(snapshot), str(cache))
+    (snapshot / "extra.json").unlink()
+    (snapshot / "config.json").write_bytes(b'{"a": 2}')
+    with pytest.raises(ValueError, match="digest mismatch"):
+        br.verify_snapshot(str(snapshot), str(cache))
+
+
+def test_pinned_snapshot_rejects_escaping_symlink(tmp_path, pinned_fixture):
+    cache, snapshot = pinned_fixture
+    outside = tmp_path / "outside.json"
+    outside.write_bytes((snapshot / "config.json").read_bytes())
+    (snapshot / "config.json").unlink()
+    try:
+        (snapshot / "config.json").symlink_to(outside)
+    except OSError:
+        pytest.skip("symlink creation unavailable")
+    with pytest.raises(ValueError, match="outside the expected cache"):
+        br.verify_snapshot(str(snapshot), str(cache))
 
 
 def test_validate_config_flags_mismatch():
     class C:
         num_hidden_layers, num_local_experts = 10, 8
         hidden_size, intermediate_size, vocab_size = 384, 768, 32000
+        num_experts_per_tok, model_type = 2, "mixtral"
     assert br.validate_config(C()) == []
     C.hidden_size = 999
     assert br.validate_config(C())
+    assert br.validate_config(object())
 
 
 # ------------------------------------------------------------------- adapters
@@ -176,6 +254,18 @@ def test_compute_quality_known_values():
     assert q2["top1_teacher_agreement"] == 0.0
 
 
+def test_compute_quality_rejects_mismatched_collections_and_nonfinite():
+    ids = [torch.tensor([[1, 2, 3]])]
+    logits = torch.zeros(1, 3, 10)
+    with pytest.raises(ValueError, match="counts"):
+        br.compute_quality([logits], [], ids)
+    with pytest.raises(ValueError, match="shape"):
+        br.compute_quality([logits[:, :2]], [logits], ids)
+    logits[0, 0, 0] = float("nan")
+    with pytest.raises(ValueError, match="nonfinite"):
+        br.compute_quality([logits], [logits], ids)
+
+
 def test_median_time_and_serialized_bytes():
     med, times = br.median_time(lambda: None, warmup=1, repeats=3)
     assert med >= 0 and len(times) == 3
@@ -183,6 +273,46 @@ def test_median_time_and_serialized_bytes():
     assert n > 0 and m == "core_save_safetensors"
     n2, m2 = br.serialized_bytes([object()])  # no .save -> unavailable, not estimated
     assert n2 is None and "unavailable" in m2
+
+
+def test_cuda_median_time_synchronizes_each_measurement(monkeypatch):
+    events = []
+    ticks = iter([1.0, 1.5, 2.0, 2.8])
+    monkeypatch.setattr(torch.cuda, "synchronize", lambda device: events.append(("sync", str(device))))
+    monkeypatch.setattr(br.time, "perf_counter", lambda: events.append("clock") or next(ticks))
+    med, durations = br.median_time(lambda: events.append("forward"), warmup=1, repeats=2,
+                                    device="cuda:7")
+    assert durations == pytest.approx([0.5, 0.8])
+    assert med == pytest.approx(0.65)
+    timed = [("sync", "cuda:7"), "clock", "forward", ("sync", "cuda:7"), "clock"]
+    assert events == ["forward"] + timed + timed
+
+
+def test_cpu_median_time_never_touches_cuda(monkeypatch):
+    def fail_sync(*args):
+        pytest.fail("CPU timing touched CUDA")
+    monkeypatch.setattr(torch.cuda, "synchronize", fail_sync)
+    assert len(br.median_time(lambda: None, warmup=1, repeats=2)[1]) == 2
+
+
+def test_timing_describes_included_prefill_and_fixed_decode():
+    calls = []
+
+    class FakeModel:
+        def eval(self):
+            pass
+
+        def __call__(self, input_ids, use_cache, **kwargs):
+            calls.append((input_ids.tolist(), use_cache, "past_key_values" in kwargs))
+            return SimpleNamespace(past_key_values="cached")
+
+    ids = torch.tensor([[1, 2, 3]])
+    report = br.time_forward_decode(FakeModel(), ids, "cpu", warmup=0, repeats=1)
+    decode = report["decode_4steps"]
+    assert decode["includes_prompt_prefill"] is True
+    assert decode["prompt_tokens"] == 3
+    assert decode["decode_tokens"] == 4
+    assert calls == [([[1, 2, 3]], False, False), ([[1, 2, 3]], True, False)] + [([[3]], True, True)] * 4
 
 
 def test_model_byte_accounting_dedupes_tied():

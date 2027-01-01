@@ -6,9 +6,9 @@ evaluates FP32 baseline, packed symmetric int4 experts, and shared-basis
 JSON report. Compact modes are PyTorch *reference* implementations (explicit
 dequantize / basis apply per routed expert) -- not an optimized runtime.
 
-Safety gates: model work requires --approve-load (parent resource check),
-free RAM >= 3 GiB (unless --allow-low-ram), pinned revision enforced,
-repo-size download cap, trust_remote_code=False, no port binding.
+Free RAM must be >= 3 GiB (unless --allow-low-ram), and CUDA requires
+>= 4 GiB free device memory. The checkpoint revision and required file
+hashes are pinned, the download size is bounded, and no ports are bound.
 """
 from __future__ import annotations
 
@@ -30,9 +30,17 @@ import torch.nn.functional as F
 MODEL_ID = "FlameF0X/TinyMoE-100m-2x8-retrained"
 PINNED_REVISION = "0c1d097c964b949bc0092fa8e99c88c325421167"
 MAX_DOWNLOAD_BYTES = 450 * 1024 * 1024
-REQUIRED_REPO_FILES = ("config.json",)
-TOKENIZER_FILES = ("tokenizer.json", "tokenizer_config.json")
-WEIGHT_FILES = ("model.safetensors", "pytorch_model.bin", "model.safetensors.index.json")
+# Sizes and digests from the pinned HF repo tree. Small Git objects use
+# the Git blob SHA-1 (including its header); the LFS weight uses SHA-256.
+PINNED_FILES: dict[str, tuple[int, str, str]] = {
+    "config.json": (759, "git-blob", "bda1e18c027cf80415f47f7bee2c2c3a4a3370fc"),
+    "generation_config.json": (133, "git-blob", "35a8f250358e7e2bfe5fe8f5bf5e17046de115e9"),
+    "model.safetensors": (399307544, "sha256", "feb1cc5a5140f3ec7c357ecb9b13f54b17575d76c792459f563ce061a1527c6a"),
+    "special_tokens_map.json": (437, "git-blob", "72ecfeeb7e14d244c936169d2ed139eeae235ef1"),
+    "tokenizer.json": (3505707, "git-blob", "17f138ae1b1c1641a8372fe5ea489ed1f365a282"),
+    "tokenizer_config.json": (1028, "git-blob", "79c3f05ed38de2af9af5843fef6b7a91bfbb2b26"),
+}
+UNUSED_REPO_FILES = {".gitattributes", "README.md", "training_args.bin"}
 
 # Original held-out sentences authored for this harness (not training or
 # calibration text, not copied from any corpus). Keep short and fixed.
@@ -115,13 +123,18 @@ def rss_bytes() -> int | None:
             return None
 
 
-def median_time(fn, warmup: int, repeats: int) -> tuple[float, list[float]]:
+def median_time(fn, warmup: int, repeats: int, device="cpu") -> tuple[float, list[float]]:
+    device = torch.device(device)
     for _ in range(max(0, warmup)):
         fn()
     times = []
     for _ in range(max(1, repeats)):
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
         t0 = time.perf_counter()
         fn()
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
         times.append(time.perf_counter() - t0)
     return float(statistics.median(times)), times
 
@@ -276,49 +289,94 @@ def repo_total_bytes(repo_id: str, revision: str) -> tuple[int | None, set[str]]
     from huggingface_hub import HfApi
 
     info = HfApi().repo_info(repo_id, revision=revision, files_metadata=True)
-    names = {s.rfilename for s in (info.siblings or [])}
-    total = sum(int(s.size) for s in (info.siblings or []) if s.size)
-    return (total if total else None), names
+    if info.sha != revision:
+        raise ValueError(f"repo resolved to an unexpected revision: {info.sha}")
+    files = info.siblings or []
+    names = {s.rfilename for s in files}
+    if not files or any(s.size is None for s in files):
+        return None, names
+    return sum(int(s.size) for s in files), names
 
 
 def check_repo(repo_id: str, revision: str, max_bytes: int = MAX_DOWNLOAD_BYTES,
                info_fn=repo_total_bytes) -> dict:
+    if repo_id != MODEL_ID:
+        raise ValueError(f"repo must be pinned {MODEL_ID}, got {repo_id!r}")
     if revision != PINNED_REVISION:
         raise ValueError(f"revision must be pinned {PINNED_REVISION}, got {revision!r}")
     total, names = info_fn(repo_id, revision)
-    missing = [f for f in REQUIRED_REPO_FILES if f not in names]
+    missing = sorted(set(PINNED_FILES) - names)
     if missing:
         raise ValueError(f"repo missing expected files {missing}")
-    if not any(f in names for f in TOKENIZER_FILES):
-        raise ValueError("repo missing tokenizer files")
-    if not any(f in names for f in WEIGHT_FILES):
-        raise ValueError("repo missing weight files")
-    if total is not None and total > max_bytes:
+    if total is None or total <= 0:
+        raise ValueError("repo size metadata is incomplete")
+    if total > max_bytes:
         raise ValueError(f"repo total {total} exceeds download cap {max_bytes}")
     return {"total_bytes": total, "files": sorted(names)}
+
+
+def verify_snapshot(snapshot: str, cache_dir: str) -> None:
+    """Verify the exact fixture and permit only cache-internal HF blob symlinks."""
+    cache = Path(cache_dir).resolve()
+    repo = cache / f"models--{MODEL_ID.replace('/', '--')}"
+    expected = repo / "snapshots" / PINNED_REVISION
+    root = Path(snapshot).resolve(strict=True)
+    if root != expected or not root.is_dir():
+        raise ValueError("checkpoint is outside its pinned cache snapshot")
+    actual_files = {file.name for file in root.iterdir()}
+    extra = actual_files - set(PINNED_FILES) - UNUSED_REPO_FILES
+    if extra:
+        raise ValueError(f"unexpected files in pinned snapshot: {sorted(extra)}")
+    total = 0
+    for name, (size, algorithm, digest) in PINNED_FILES.items():
+        path = (root / name).resolve(strict=True)
+        if not (path.is_relative_to(root) or path.is_relative_to(repo / "blobs")):
+            raise ValueError(f"checkpoint file resolves outside the expected cache: {name}")
+        if not path.is_file() or path.stat().st_size != size:
+            raise ValueError(f"unexpected checkpoint file size or type: {name}")
+        total += size
+        if total > MAX_DOWNLOAD_BYTES:
+            raise ValueError("cached fixture exceeds download cap")
+        if algorithm == "git-blob":
+            hasher = hashlib.sha1(f"blob {size}\0".encode())
+        else:
+            hasher = hashlib.sha256()
+        with path.open("rb") as file:
+            for block in iter(lambda: file.read(1024 * 1024), b""):
+                hasher.update(block)
+        if hasher.hexdigest() != digest:
+            raise ValueError(f"checkpoint digest mismatch: {name}")
 
 
 def download_pinned(cache_dir: str, local_only: bool = False) -> str:
     from huggingface_hub import snapshot_download
 
-    info = check_repo(MODEL_ID, PINNED_REVISION)
-    if info["total_bytes"] is not None and info["total_bytes"] > MAX_DOWNLOAD_BYTES:
-        raise ValueError("download cap exceeded")
-    return snapshot_download(
+    if not local_only:
+        check_repo(MODEL_ID, PINNED_REVISION)
+    snapshot = snapshot_download(
         MODEL_ID, revision=PINNED_REVISION, cache_dir=cache_dir,
         local_files_only=local_only,
-        allow_patterns=["*.json", "*.txt", "*.safetensors", "pytorch_model.bin"],
+        allow_patterns=sorted(PINNED_FILES),
     )
+    verify_snapshot(snapshot, cache_dir)
+    return snapshot
 
 
 # -------------------------------------------------------------------- metrics
 def compute_quality(student_logits, teacher_logits, inputs: list[torch.Tensor]) -> dict:
     """NLL/PPL against real next-token ids; top1 + KL against FP32 teacher."""
+    if len(student_logits) != len(teacher_logits) or len(inputs) != len(student_logits):
+        raise ValueError("student, teacher and input counts must match")
     nll_sum, ntok, agree, kl_sum = 0.0, 0, 0, 0.0
     for s_log, t_log, ids in zip(student_logits, teacher_logits, inputs):
+        if (s_log.ndim != 3 or s_log.shape != t_log.shape or ids.ndim != 2
+                or ids.shape[0] != 1 or s_log.shape[:2] != ids.shape):
+            raise ValueError("logits must match the single-batch input and teacher shape")
         s = s_log[0, :-1].float()
         t = t_log[0, :-1].float()
         tgt = ids[0, 1:]
+        if not (torch.isfinite(s).all() and torch.isfinite(t).all()):
+            raise ValueError("nonfinite student or teacher logits")
         lp_s = F.log_softmax(s, dim=-1)
         lp_t = F.log_softmax(t, dim=-1)
         nll_sum += float(-lp_s.gather(-1, tgt[:, None]).sum().item())
@@ -331,17 +389,18 @@ def compute_quality(student_logits, teacher_logits, inputs: list[torch.Tensor]) 
         "nll": nll,
         "perplexity": float(math.exp(nll)) if nll is not None and nll < 700 else None,
         "top1_teacher_agreement": agree / ntok if ntok else None,
-        "kl_teacher_mean": kl_sum / ntok if ntok else None,
+        "kl_teacher_mean": max(0.0, kl_sum / ntok) if ntok else None,
     }
 
 
 def validate_config(cfg) -> list[str]:
     issues = []
     expect = {"num_hidden_layers": 10, "num_local_experts": 8, "hidden_size": 384,
-              "intermediate_size": 768, "vocab_size": 32000}
+              "intermediate_size": 768, "vocab_size": 32000,
+              "num_experts_per_tok": 2, "model_type": "mixtral"}
     for k, v in expect.items():
         got = getattr(cfg, k, None)
-        if got is not None and got != v:
+        if got != v:
             issues.append(f"{k}={got} expected {v}")
     return issues
 
@@ -377,7 +436,7 @@ def time_forward_decode(model, prompt_ids, device, warmup, repeats) -> dict:
         with torch.no_grad():
             model(input_ids=prompt_ids.to(device), use_cache=False)
 
-    med, times = median_time(fwd, warmup, repeats)
+    med, times = median_time(fwd, warmup, repeats, device=device)
     ntok = int(prompt_ids.shape[1])
     result["forward_prefill"] = {"median_s": med, "times_s": times, "tokens": ntok,
                                   "tokens_per_s": ntok / med if med else None}
@@ -385,30 +444,32 @@ def time_forward_decode(model, prompt_ids, device, warmup, repeats) -> dict:
         def decode_steps():
             with torch.no_grad():
                 past = model(input_ids=prompt_ids.to(device), use_cache=True).past_key_values
-                nxt = prompt_ids[:, -1:]
-                t0 = time.perf_counter()
+                nxt = prompt_ids[:, -1:].to(device)
                 for _ in range(4):
                     past = model(input_ids=nxt, past_key_values=past, use_cache=True).past_key_values
-                return time.perf_counter() - t0
 
-        med_d, times_d = median_time(decode_steps, warmup, repeats)
+        med_d, times_d = median_time(decode_steps, warmup, repeats, device=device)
         result["decode_4steps"] = {"median_s": med_d, "times_s": times_d,
-                                    "tokens_per_s": 4 / med_d if med_d else None}
+                                    "tokens_per_s": 4 / med_d if med_d else None,
+                                    "includes_prompt_prefill": True,
+                                    "prompt_tokens": ntok,
+                                    "decode_tokens": 4,
+                                    "token_policy": "repeat last prompt token"}
     except Exception as e:  # transformers cache API varies; record, don't fake
         result["decode_4steps"] = {"error": f"{type(e).__name__}: {e}"}
     return result
 
 
 def reset_peak(device):
-    if str(device).startswith("cuda"):
-        torch.cuda.synchronize()
-        torch.cuda.reset_peak_memory_stats()
+    if torch.device(device).type == "cuda":
+        torch.cuda.synchronize(device)
+        torch.cuda.reset_peak_memory_stats(device)
 
 
 def peak_bytes(device) -> int | None:
-    if str(device).startswith("cuda"):
+    if torch.device(device).type == "cuda":
         try:
-            return int(torch.cuda.max_memory_allocated())
+            return int(torch.cuda.max_memory_allocated(device))
         except Exception:
             return None
     return rss_bytes()
@@ -440,8 +501,8 @@ def fresh_process_probe(ranks, args) -> dict:
 # ----------------------------------------------------------------------- main
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--approve-load", action="store_true",
-                   help="required: parent resource-check permission for download/load")
+    # Compatibility with commands from the original benchmark documentation.
+    p.add_argument("--approve-load", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--allow-low-ram", action="store_true")
     p.add_argument("--device", default="cpu")
     p.add_argument("--cache-dir", default=".cache/huggingface")
@@ -458,18 +519,30 @@ def main(argv=None) -> int:
                    help="optional: spawn fresh benchmark_linear subprocess for separate RSS probe")
     args = p.parse_args(argv)
 
+    try:
+        device = torch.device(args.device)
+        rank_list = [int(x) for x in str(args.ranks).split(",") if x.strip()]
+    except (ValueError, RuntimeError) as e:
+        p.error(str(e))
+    if device.type not in ("cpu", "cuda"):
+        p.error("device must be CPU or CUDA")
+    if (not rank_list or any(rank <= 0 for rank in rank_list)
+            or len(set(rank_list)) != len(rank_list)):
+        p.error("ranks must be positive, distinct integers")
+    if not 1 <= args.max_sentences <= len(SENTENCES):
+        p.error(f"max-sentences must be between 1 and {len(SENTENCES)}")
+    if args.repeats < 1 or args.warmup < 0 or args.quant_group_size < 1:
+        p.error("repeats and quant-group-size must be positive, warmup nonnegative")
+
     torch.set_num_threads(min(2, os.cpu_count() or 1))
     torch.set_num_interop_threads(1)
     free = free_ram_bytes()
-    if not args.approve_load:
-        print("REFUSED: pass --approve-load after parent resource check.", file=sys.stderr)
-        return 2
     if free is not None and free < 3 * 1024**3 and not args.allow_low_ram:
         print(f"REFUSED: free RAM {free/2**30:.2f} GiB < 3 GiB", file=sys.stderr)
         return 2
-    if str(args.device).startswith("cuda"):
+    if device.type == "cuda":
         try:
-            fbytes, _ = torch.cuda.mem_get_info()
+            fbytes, _ = torch.cuda.mem_get_info(device)
             if fbytes < 4 * 1024**3:
                 print(f"REFUSED: free VRAM {fbytes/2**30:.2f} GiB < 4 GiB", file=sys.stderr)
                 return 2
@@ -477,7 +550,6 @@ def main(argv=None) -> int:
             print(f"REFUSED: CUDA check failed {e}", file=sys.stderr)
             return 2
 
-    rank_list = [int(x) for x in str(args.ranks).split(",") if x.strip()]
     sentences = SENTENCES[: args.max_sentences]
     report: dict = {
         "schema": 1,
@@ -488,17 +560,21 @@ def main(argv=None) -> int:
         "environment": {"device": str(args.device), "torch_threads": torch.get_num_threads(),
                         "torch_version": torch.__version__, "free_ram_bytes_at_start": free,
                         "timing_kind": "pytorch_reference (per-selected-expert dequantize/apply); not optimized runtime/GGUF"},
+        "settings": {"ranks": rank_list, "repeats": args.repeats, "warmup": args.warmup,
+                     "quant_group_size": args.quant_group_size, "expert_group_size": 4,
+                     "local_only": args.local_only, "max_tokens_per_sentence": 64,
+                     "max_prompt_tokens": 32, "include_fp16": args.include_fp16 and device.type == "cuda"},
         "configs": {},
     }
 
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     snapshot = download_pinned(args.cache_dir, local_only=args.local_only)
-    tok = AutoTokenizer.from_pretrained(snapshot, revision=PINNED_REVISION, trust_remote_code=False)
+    tok = AutoTokenizer.from_pretrained(snapshot, revision=PINNED_REVISION,
+                                        trust_remote_code=False, local_files_only=True)
     model = AutoModelForCausalLM.from_pretrained(
         snapshot, revision=PINNED_REVISION, trust_remote_code=False,
-        torch_dtype=torch.float32 if str(args.device) == "cpu" else torch.float32,
-        local_files_only=True,
+        torch_dtype=torch.float32, local_files_only=True, use_safetensors=True,
     ).to(args.device)
     model.eval()
     issues = validate_config(model.config)
@@ -512,6 +588,11 @@ def main(argv=None) -> int:
         ids = tok(text, return_tensors="pt")["input_ids"][:, :64]
         if ids.shape[1] >= 2:
             inputs.append(ids)
+    if not inputs:
+        print("REFUSED: no input texts contain two or more tokens", file=sys.stderr)
+        return 2
+    report["model"]["evaluated_texts_n"] = len(inputs)
+    report["model"]["evaluated_next_token_n"] = sum(int(ids.shape[1]) - 1 for ids in inputs)
     prompt = inputs[0][:, :32] if inputs else None
 
     layers = list(model.model.layers)
@@ -520,8 +601,10 @@ def main(argv=None) -> int:
     report["model_byte_accounting"] = byte_acct
     expert_fp32_bytes = byte_acct["expert_param_bytes"]
     nonexpert_bytes = byte_acct["nonexpert_param_bytes"]
-    PEAK_NOTE = ("combined_evaluation_peak: originals + teacher logits + compact "
-                 "variant all retained in this process; NOT a deployment footprint")
+    memory_kind = ("cuda_peak_allocated" if device.type == "cuda" else "sampled_cpu_rss")
+    PEAK_NOTE = ("Combined evaluation retains originals, teacher logits and compact variant. "
+                 "CUDA reports peak allocated device bytes since reset. CPU reports "
+                 "RSS sampled at the indicated points, not a deployment footprint or a peak.")
 
     def restore():
         for l, o in zip(layers, originals):
@@ -551,14 +634,17 @@ def main(argv=None) -> int:
                                                    if name == "identity_custom" else nonexpert_bytes + cb)
                 entry["full_model_fp32_param_bytes"] = byte_acct["full_param_bytes"]
                 entry["full_model_compression_ratio_vs_fp32"] = (
-                    byte_acct["full_param_bytes"] / (nonexpert_bytes + cb)
-                    if (nonexpert_bytes + cb) else None)
-                if sb is not None:
+                    byte_acct["full_param_bytes"] / entry["full_model_param_bytes"])
+                if name == "identity_custom":
+                    entry["serialized_bytes"] = None
+                    entry["serialized_method"] = "not_applicable_original_weights"
+                elif sb is not None:
                     entry["full_model_bytes_with_serialized_experts"] = nonexpert_bytes + sb
             reset_peak(args.device)
             student = evaluate_all(model, inputs, args.device)
             entry["peak_memory_bytes_combined_evaluation"] = peak_bytes(args.device)
             entry["peak_memory_note"] = PEAK_NOTE
+            entry["memory_metric"] = memory_kind
             if name != "fp32":
                 entry["quality_vs_fp32_teacher"] = compute_quality(student, teacher_logits, inputs)
             else:
@@ -587,22 +673,6 @@ def main(argv=None) -> int:
         print(f"FAILED: {report['failures']}", file=sys.stderr)
         return 1
 
-    if args.include_fp16 and str(args.device).startswith("cuda"):
-        try:
-            model.to(torch.float16)
-            _, entry = (None, {})
-            entry = {"expert_fp32_bytes": expert_fp32_bytes,
-                     "note": "all weights incl. non-expert cast to FP16 (separate baseline)"}
-            student = evaluate_all(model, inputs, args.device)
-            entry["quality_vs_fp32_teacher"] = compute_quality(student, teacher_logits, inputs)
-            if prompt is not None:
-                entry["timing"] = time_forward_decode(model, prompt, args.device, args.warmup, args.repeats)
-            report["configs"]["fp16"] = entry
-        except Exception as e:
-            report["configs"]["fp16"] = {"error": f"{type(e).__name__}: {e}"}
-        finally:
-            model.to(torch.float32)
-
     # Custom-adapter equivalence (identity through same per-expert math).
     ident = [build_compact(o, "identity", args.device) for o in originals]
     ident_logits, ident_entry = run_config("identity_custom", compacts=ident)
@@ -624,7 +694,8 @@ def main(argv=None) -> int:
             c = build_compact(o, "int4", args.device, quant_group_size=args.quant_group_size)
             compacts.append(c)
             objs += list(c.packed_gate) + list(c.packed_down)
-        _, report["configs"]["int4_group64"] = run_config("int4_group64", compacts, objs)
+        name = f"int4_group{args.quant_group_size}"
+        _, report["configs"][name] = run_config(name, compacts, objs)
 
     for rank in rank_list:
         compacts, objs = [], []
@@ -635,6 +706,32 @@ def main(argv=None) -> int:
             objs += [c.basis_gate, c.basis_down]
         _, report["configs"][f"shared_rank{rank}"] = run_config(f"shared_rank{rank}", compacts, objs)
 
+    # Casting the FP32 teacher to half and back changes its weights. Run the
+    # optional half-precision baseline only after every FP32 comparison.
+    if args.include_fp16 and device.type == "cuda":
+        try:
+            model.to(torch.float16)
+            half_bytes = model_byte_accounting(model, originals)
+            entry = {"expert_fp32_bytes": expert_fp32_bytes,
+                     "nonexpert_param_bytes": half_bytes["nonexpert_param_bytes"],
+                     "full_model_fp32_param_bytes": byte_acct["full_param_bytes"],
+                     "full_model_param_bytes": half_bytes["full_param_bytes"],
+                     "note": "all weights incl. non-expert cast to FP16 (separate baseline)"}
+            entry["full_model_compression_ratio_vs_fp32"] = (
+                byte_acct["full_param_bytes"] / entry["full_model_param_bytes"])
+            reset_peak(args.device)
+            student = evaluate_all(model, inputs, args.device)
+            entry["peak_memory_bytes_combined_evaluation"] = peak_bytes(args.device)
+            entry["peak_memory_note"] = PEAK_NOTE
+            entry["memory_metric"] = memory_kind
+            entry["quality_vs_fp32_teacher"] = compute_quality(student, teacher_logits, inputs)
+            if prompt is not None:
+                entry["timing"] = time_forward_decode(model, prompt, args.device, args.warmup, args.repeats)
+            entry["peak_memory_bytes_combined_evaluation_after_timing"] = peak_bytes(args.device)
+            report["configs"]["fp16"] = entry
+        except Exception as e:
+            report["configs"]["fp16"] = {"error": f"{type(e).__name__}: {e}"}
+
     if args.fresh_process_memory:
         report["fresh_process_memory_probe"] = fresh_process_probe(rank_list, args)
     # Any errored variant (or recorded failure) => nonzero exit, no success claim.
@@ -642,6 +739,11 @@ def main(argv=None) -> int:
     for cname, centry in report["configs"].items():
         if isinstance(centry, dict) and centry.get("error"):
             failures.append(f"{cname}: {centry['error']}")
+        decode_error = centry.get("timing", {}).get("decode_4steps", {}).get("error")
+        if decode_error:
+            failures.append(f"{cname} decode timing: {decode_error}")
+        if centry.get("serialized_method", "").startswith("save_failed:"):
+            failures.append(f"{cname} serialization: {centry['serialized_method']}")
     report["failures"] = failures
     out = write_report()
     print(json.dumps({"out": str(out), "configs": list(report["configs"]),

@@ -8,20 +8,27 @@
   `0c1d097c964b949bc0092fa8e99c88c325421167` (enforced in code; any other
   revision is refused). Expected Mixtral shape: 10 layers, 8 experts,
   hidden 384, intermediate 768, vocab 32000 — mismatch aborts the run.
-- Download safety: total repo size is checked against a 450 MB cap before
-  `snapshot_download`; only `*.json`, `*.txt`, `*.safetensors`,
-  `pytorch_model.bin` patterns are fetched; cache defaults to
-  `.cache/huggingface`. `trust_remote_code=False` everywhere.
-- Resource gates: a load requires explicit `--approve-load`; free RAM must
-  be ≥ 3 GiB (override `--allow-low-ram`); CUDA is refused unless ≥ 4 GiB
-  VRAM is free. Torch threads are capped at 2. No ports are bound. The
-  default device is CPU.
+- Download safety: total repo size is checked against a 450 MiB cap before
+  downloading. Only the six pinned model, tokenizer and configuration files
+  are fetched. The cache defaults to `.cache/huggingface`. The loader uses
+  safetensors exclusively and disables remote code.
+- The pinned cache snapshot path, file sizes and digests are validated
+  before loading (Git blob SHA-1 for small files and SHA-256 for the
+  model safetensors). Cache-internal blob links are permitted. External
+  links and unexpected files are rejected. `--local-only` skips remote
+  metadata requests and resolves only an existing verified snapshot.
+- Resource gates: free RAM must be ≥ 3 GiB when measurable (override
+  `--allow-low-ram`). CUDA is refused unless ≥ 4 GiB VRAM is free on
+  the selected device. Torch threads are capped at 2. No ports are bound.
+  The default device is CPU. The old `--approve-load` flag remains accepted
+  for compatibility but is no longer required.
 
 ## Evaluation text
 
 Twelve short original sentences (EN/DE/FR/ES/IT/PT/NL/PL/JA/ZH/AR/HI)
-authored for this harness and fixed in `benchmark_real.SENTENCES`. They are
-not training or calibration data and contain no private/generated data.
+authored for this harness and fixed in `benchmark_real.SENTENCES`. They
+are independent of compression calibration and contain no private data.
+The source model's full training corpus was not independently audited.
 Reports store only a SHA-256 of the joined texts plus language tags, not
 the texts themselves. Truncation: 64 tokens per sentence, batch size 1.
 
@@ -45,9 +52,9 @@ Modes:
 | Mode | Meaning |
 |---|---|
 | `fp32` | unmodified checkpoint (teacher) |
-| `fp16` | separate baseline, whole model cast to FP16; CUDA + `--include-fp16` only |
+| `fp16` | separate baseline, whole model cast to FP16 after all FP32 comparisons, so teacher weights used by compact variants are unaffected. CUDA + `--include-fp16` only |
 | `identity_custom` | original tensors through the custom per-expert adapter; must match FP32 logits (max abs diff ≤ 1e-4) or the run fails nonzero |
-| `int4_group64` | each expert matrix packed with `pack_int4(..., group_size=64)`, dequantized per routed expert |
+| `int4_group64` | each expert matrix packed with `pack_int4(..., group_size=64)`, dequantized per routed expert. The label reflects the selected `--quant-group-size` |
 | `shared_rank{R}` | `factorize_group(..., rank=R, group_size=4, quantize=True, quant_group_size=64)`; rank sweep via `--ranks 64,128,192` |
 
 ## Metrics
@@ -72,10 +79,22 @@ Bytes (measured, never estimated):
   `full_model_param_bytes = nonexpert_bytes + compact_bytes`, with
   compression ratios vs both expert-only FP32 and full-model FP32.
   Non-expert FP32 bytes are identical across compressed configs.
+- The initial CPU report is preserved. Its `identity_custom` row correctly
+  reports the original full-model payload, but the redundant derived
+  compression ratio and serialized-weights total in that control are
+  incorrect because no new expert file was serialized. Future reports
+  correct the ratio to 1.0 and leave the inapplicable serialization
+  measurement blank. The INT4 and shared-basis rows are unaffected.
 
-Timing: warmup + median of `--repeats` wall-clock runs of (a) full forward
-(prefill) on a fixed prompt and (b) 4 single-token decode steps with KV
-cache, same input/settings for every config. **These are PyTorch reference
+Timing uses warmup and the median of `--repeats` wall-clock runs for
+(a) full forward (prefill) on a fixed prompt and (b) a cached prompt
+prefill followed by four single-token forwards, repeating the last prompt
+token. The historical CPU decode number includes prompt prefill time and
+counts only the four decode tokens, a conservative end-to-end rate.
+Future reports label this explicitly with token counts. CUDA timings
+synchronize the selected device before and after each measured sample,
+including the first sample after warmup. CPU wall-clock timing is unchanged.
+**These are PyTorch reference
 timings**: int4 dequantizes per routed expert on every call and shared
 basis uses `apply` per routed expert. They are *not* an optimized runtime
 (e.g. GGUF kernels) and must not be read as deployment throughput; their
@@ -92,9 +111,12 @@ FP32, codec/serialized bytes, and routed reference timing.
 
 During a benchmark process the original expert tensors, the FP32 teacher
 logits, and the compact variant are **all retained simultaneously** (needed
-for sequential config comparison). Therefore `peak_memory_bytes_*` fields
-are labelled `combined_evaluation` and carry a note: they are an upper-bound
-evaluation footprint, **not** a deployment footprint. Deployment size
+for sequential config comparison). Therefore historical
+`peak_memory_bytes_*` fields are labelled `combined_evaluation`.
+CPU values are RSS sampled after evaluation and timing, not measured peaks.
+CUDA values are maximum allocated device bytes since a device-specific
+reset. Future reports include an explicit `memory_metric`. These values
+describe the combined evaluation footprint. Deployment size
 claims must use the byte accounting above (codec `.nbytes` / serialized
 file sizes + unchanged non-expert bytes), not process RSS.
 
@@ -120,12 +142,17 @@ py -3.13 -m py_compile benchmarks/benchmark_real.py benchmarks/benchmark_linear.
 # Linear harness (synthetic seeded Mixtral-shaped weights, real codec):
 py -3.13 -m benchmarks.benchmark_linear --ranks 64,128,192 --out results/benchmark_linear.json
 
-# Real model (only after parent resource check; CPU, <=2 threads):
-py -3.13 -m benchmarks.benchmark_real --approve-load --ranks 64,128,192 --fresh-process-memory --out results/benchmark_real.json
+# Real model (first run downloads only the pinned fixture; CPU, <=2 threads):
+py -3.13 -m benchmarks.benchmark_real --ranks 64,128,192 --out .local/benchmark_real_repro.json
+
+# Repeat using only the verified local cache:
+py -3.13 -m benchmarks.benchmark_real --local-only --ranks 64,128,192 --out .local/benchmark_real_offline.json
 ```
 
-Report default path: `results/benchmark_real.json` (sanitized: no sentence
-texts, no credentials). Model cache: `.cache/huggingface` (ignored).
+The original measured report is checked in at
+[`results/benchmark_real.json`](../results/benchmark_real.json).
+Use a separate output path for reproductions to preserve it. Reports contain
+a text hash and language tags. Model cache: `.cache/huggingface` (ignored).
 
 ## Limitations
 

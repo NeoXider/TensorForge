@@ -39,6 +39,10 @@ MB denotes decimal megabytes of stored tensor payload, including quantization sc
 
 See the [real benchmark report](results/benchmark_real.json) for exact bytes and measurements and the [benchmark methodology](docs/benchmark-methodology.md) for reproduction. Initial tests passed 37, with one CUDA-specific test skipped.
 
+## Activation-aware experiment
+
+On the same TinyMoE holdout and payload budget, calibration on 32 disjoint texts reduced rank-128 PPL from 12103.9 to 3246.6. Rank 256 reached PPL 1949.4 at 24.02 MB expert weights (INT4: 1870.6 at 37.60 MB). It still had KL 0.536 and teacher top-1 agreement 40.6% versus INT4 KL 0.029 and agreement 81.4%. Rank 192 was unstable (activation PPL 21030.1). Shared bases have not yet demonstrated acceptable fidelity across ranks. [Raw CPU results](results/benchmark_activation_cpu.json). On a separate 12-text exploratory validation set, rank 128 with QR and ridge 0.01 reached PPL 2027.2 (FP32 1955.9) at the same payload. Teacher agreement was 42.8% and KL 0.741, far behind INT4 (80.6%, 0.029). [Conditioning sweep](results/benchmark_activation_conditioning_cpu.json).
+
 ## Roadmap
 
 | Milestone | Evidence required |
