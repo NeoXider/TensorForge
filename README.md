@@ -43,6 +43,10 @@ See the [real benchmark report](results/benchmark_real.json) for exact bytes and
 
 On the same TinyMoE holdout and payload budget, calibration on 32 disjoint texts reduced rank-128 PPL from 12103.9 to 3246.6. Rank 256 reached PPL 1949.4 at 24.02 MB expert weights (INT4: 1870.6 at 37.60 MB). It still had KL 0.536 and teacher top-1 agreement 40.6% versus INT4 KL 0.029 and agreement 81.4%. Rank 192 was unstable (activation PPL 21030.1). Shared bases have not yet demonstrated acceptable fidelity across ranks. [Raw CPU results](results/benchmark_activation_cpu.json). On a separate 12-text exploratory validation set, rank 128 with QR and ridge 0.01 reached PPL 2027.2 (FP32 1955.9) at the same payload. Teacher agreement was 42.8% and KL 0.741, far behind INT4 (80.6%, 0.029). [Conditioning sweep](results/benchmark_activation_conditioning_cpu.json).
 
+### Independent holdout
+
+Fixed QR settings and budget policies were evaluated on 24 new texts (707 tokens). The best variant under the rank-128 expert budget used QR rank 64 + selected ternary residuals: 126.31 MB total payload, 10.15 MB expert payload, PPL 1816.89, KL 0.730, top-1 39.9%. INT4 used 153.76 MB total / 37.60 MB experts, PPL 1520.15, KL 0.030, top-1 82.9%. Reference cached decode measured 26.2 vs 12.8 tok/s; this compares PyTorch operators, not optimized INT4 kernels. The FP32 PPL was 1514.14. [Raw final holdout results](results/benchmark_final_holdout_cpu.json). The quality target remains unmet; adaptive sparse correction was worse and rank-128 ternary accepted no corrections.
+
 ## Experiment tools
 
 - [Tensor archive v1](docs/archive-format.md) supports lossless passthrough, packed INT4 and shared-basis storage with lazy tensor and linear access.

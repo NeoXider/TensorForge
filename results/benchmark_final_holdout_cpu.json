@@ -1,0 +1,1944 @@
+{
+  "schema": 1,
+  "model": {
+    "id": "FlameF0X/TinyMoE-100m-2x8-retrained",
+    "revision": "0c1d097c964b949bc0092fa8e99c88c325421167",
+    "evaluation_scope": "new_final_holdout_fixed_choices",
+    "final_sentences_sha256": "a1e114672a40d2cb72c227cac4c838e3d89dc423bf98af82b05b5f2f4cd766df",
+    "final_sentences": 24,
+    "final_langs": [
+      "ar",
+      "csharp",
+      "de",
+      "en",
+      "es",
+      "fr",
+      "hi",
+      "it",
+      "ja",
+      "javascript",
+      "json",
+      "nl",
+      "pl",
+      "pt",
+      "python",
+      "ru",
+      "sql",
+      "zh"
+    ],
+    "calibration_sentences_sha256": "1e24c8652cb097f2352247a9eb01a014d21401f2c43bf297820402815b786c48",
+    "calibration_sentences": 32,
+    "calibration_input_tokens": 1026
+  },
+  "settings": {
+    "selected_qr_ranks_and_ridge": [
+      [
+        128,
+        0.01
+      ],
+      [
+        192,
+        0.1
+      ]
+    ],
+    "adaptive_rank_candidates": [
+      64,
+      96,
+      128,
+      192,
+      256
+    ],
+    "group_size": 4,
+    "quant_group_size": 64,
+    "uniform_budget_rank": 128,
+    "sparse_base_budget_fraction": 0.9,
+    "reservoir_seed": 1701,
+    "calibration_cap": 192,
+    "warmup": 1,
+    "repeats": 3,
+    "optional_ternary_residual": {
+      "enabled": true,
+      "prefit_ranks": [
+        128,
+        64
+      ],
+      "ceilings": [
+        "actual_int4_payload",
+        "actual_rank128_payload"
+      ],
+      "prefit_ridge": 0.01,
+      "bits": 2
+    }
+  },
+  "environment": {
+    "device": "cpu",
+    "torch_threads": 2,
+    "torch_version": "2.14.1+cpu",
+    "free_ram_bytes_at_start": 8708378624,
+    "offline": true,
+    "timing_kind": "PyTorch reference factors or transient expert dequantization, no fused kernels"
+  },
+  "model_byte_accounting": {
+    "expert_param_bytes": 283115520,
+    "nonexpert_param_bytes": 116153856,
+    "full_param_bytes": 399269376,
+    "note": "named_parameters(remove_duplicate=True): tied embed/lm_head counted once; experts are the only replaced params"
+  },
+  "limitations": [
+    "QR/ridge options were fixed from earlier distinct exploratory validation. No hyperparameters selected from this final corpus.",
+    "All nonexpert tensors are unchanged FP32; full-model bytes therefore include the same nonexpert payload in every configuration.",
+    "The allocator uses measured calibration error and exact packed factor bytes. The per-projection ceilings are stricter than a global ceiling.",
+    "Sparse-residual variant reserves a fixed 10% of the rank128 ceiling before rank selection, then buys calibration-improving sparse entries with remaining bytes.",
+    "Optional ternary variants fit whole private two-bit expert corrections under actual per-projection INT4 or rank128 byte ceilings.",
+    "This is a small synthetic-authored multilingual text/code holdout measuring teacher fidelity, not executable coding accuracy or broad LLM ability.",
+    "Reported RSS contains teacher model/logits, activation reservoirs, and current compact factors; it is not isolated deployment peak memory.",
+    "Adaptive factors lack a serialized archive method, so actual resident tensor payload bytes are reported; serialized size is unavailable for those variants."
+  ],
+  "configs": {
+    "fp32": {
+      "quality_vs_fp32_teacher": {
+        "n_tokens": 707,
+        "nll": 7.322604803924345,
+        "perplexity": 1514.1428828112178,
+        "top1_teacher_agreement": 1.0,
+        "kl_teacher_mean": 0.0
+      },
+      "expert_payload_bytes": 283115520,
+      "full_model_param_bytes": 399269376,
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.0759443000133615,
+          "times_s": [
+            0.0711668000149075,
+            0.08024450001539662,
+            0.0759443000133615
+          ],
+          "tokens": 21,
+          "tokens_per_s": 276.5184483404982
+        },
+        "decode_4steps": {
+          "median_s": 0.11117809999268502,
+          "times_s": [
+            0.11382259998936206,
+            0.11117809999268502,
+            0.1082577999914065
+          ],
+          "tokens_per_s": 35.97830868006542,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "rss_bytes": 1133355008
+    },
+    "identity_custom": {
+      "quality_vs_fp32_teacher": {
+        "n_tokens": 707,
+        "nll": 7.322604857880459,
+        "perplexity": 1514.1429645084863,
+        "top1_teacher_agreement": 1.0,
+        "kl_teacher_mean": 0.0
+      },
+      "expert_payload_bytes": 283115520,
+      "full_model_param_bytes": 399269376,
+      "compression_ratio_vs_fp32_full_model": 1.0,
+      "serialized_expert_bytes": null,
+      "serialized_method": "original expert weights",
+      "fit_seconds": 0.00038049998693168163,
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.06877770001301542,
+          "times_s": [
+            0.06877770001301542,
+            0.06297219998668879,
+            0.07362389998161234
+          ],
+          "tokens": 21,
+          "tokens_per_s": 305.3315245497593
+        },
+        "decode_4steps": {
+          "median_s": 0.09720950000337325,
+          "times_s": [
+            0.09720950000337325,
+            0.07837949998793192,
+            0.11560540000209585
+          ],
+          "tokens_per_s": 41.14824168276965,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "rss_bytes": 1300987904,
+      "max_abs_logit_difference": 5.7220458984375e-06
+    },
+    "int4_group64": {
+      "quality_vs_fp32_teacher": {
+        "n_tokens": 707,
+        "nll": 7.326563272651554,
+        "perplexity": 1520.1484486416134,
+        "top1_teacher_agreement": 0.8288543140028288,
+        "kl_teacher_mean": 0.029563133795831295
+      },
+      "expert_payload_bytes": 37601280,
+      "full_model_param_bytes": 153755136,
+      "compression_ratio_vs_fp32_full_model": 2.5967872448826683,
+      "serialized_expert_bytes": 37643520,
+      "serialized_method": "core_save_safetensors",
+      "fit_seconds": 0.718264299997827,
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.24705120001453906,
+          "times_s": [
+            0.2745991999981925,
+            0.24705120001453906,
+            0.2318745999946259
+          ],
+          "tokens": 21,
+          "tokens_per_s": 85.0026229330768
+        },
+        "decode_4steps": {
+          "median_s": 0.31182249999255873,
+          "times_s": [
+            0.44093579999753274,
+            0.31182249999255873,
+            0.2704342000070028
+          ],
+          "tokens_per_s": 12.827810693889809,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "rss_bytes": 1377427456,
+      "full_model_bytes_with_serialized_experts": 153797376,
+      "int4_projection_budgets": [
+        [
+          2506752,
+          1253376
+        ],
+        [
+          2506752,
+          1253376
+        ],
+        [
+          2506752,
+          1253376
+        ],
+        [
+          2506752,
+          1253376
+        ],
+        [
+          2506752,
+          1253376
+        ],
+        [
+          2506752,
+          1253376
+        ],
+        [
+          2506752,
+          1253376
+        ],
+        [
+          2506752,
+          1253376
+        ],
+        [
+          2506752,
+          1253376
+        ],
+        [
+          2506752,
+          1253376
+        ]
+      ]
+    },
+    "shared_rank128_group4": {
+      "quality_vs_fp32_teacher": {
+        "n_tokens": 707,
+        "nll": 9.09069977454114,
+        "perplexity": 8872.39255485736,
+        "top1_teacher_agreement": 0.09618104667609619,
+        "kl_teacher_mean": 2.237021237148085
+      },
+      "expert_payload_bytes": 12011520,
+      "full_model_param_bytes": 128165376,
+      "compression_ratio_vs_fp32_full_model": 3.1152670749391786,
+      "serialized_expert_bytes": 12045920,
+      "serialized_method": "core_save_safetensors",
+      "fit_seconds": 1.9584395999845583,
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.11703819999820553,
+          "times_s": [
+            0.11703819999820553,
+            0.11786669999128208,
+            0.10484769998583943
+          ],
+          "tokens": 21,
+          "tokens_per_s": 179.42859681985865
+        },
+        "decode_4steps": {
+          "median_s": 0.14598309999564663,
+          "times_s": [
+            0.14526739998837002,
+            0.1508468000101857,
+            0.14598309999564663
+          ],
+          "tokens_per_s": 27.400431968627082,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "rss_bytes": 1324081152,
+      "full_model_bytes_with_serialized_experts": 128199776,
+      "rank128_projection_budgets": [
+        [
+          887808,
+          313344
+        ],
+        [
+          887808,
+          313344
+        ],
+        [
+          887808,
+          313344
+        ],
+        [
+          887808,
+          313344
+        ],
+        [
+          887808,
+          313344
+        ],
+        [
+          887808,
+          313344
+        ],
+        [
+          887808,
+          313344
+        ],
+        [
+          887808,
+          313344
+        ],
+        [
+          887808,
+          313344
+        ],
+        [
+          887808,
+          313344
+        ]
+      ]
+    },
+    "activation_qr_rank128_group4_ridge0.01": {
+      "quality_vs_fp32_teacher": {
+        "n_tokens": 707,
+        "nll": 7.730268659146537,
+        "perplexity": 2276.2136442637034,
+        "top1_teacher_agreement": 0.347949080622348,
+        "kl_teacher_mean": 1.0126668459286616
+      },
+      "expert_payload_bytes": 12011520,
+      "full_model_param_bytes": 128165376,
+      "compression_ratio_vs_fp32_full_model": 3.1152670749391786,
+      "serialized_expert_bytes": 12045920,
+      "serialized_method": "core_save_safetensors",
+      "fit_seconds": 4.519833400001517,
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.1713523000071291,
+          "times_s": [
+            0.14632949998485856,
+            0.1713523000071291,
+            0.18542429999797605
+          ],
+          "tokens": 21,
+          "tokens_per_s": 122.55452654633932
+        },
+        "decode_4steps": {
+          "median_s": 0.15742779997526668,
+          "times_s": [
+            0.19562569999834523,
+            0.15561769998748787,
+            0.15742779997526668
+          ],
+          "tokens_per_s": 25.40847296747103,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "rss_bytes": 1326067712,
+      "full_model_bytes_with_serialized_experts": 128199776
+    },
+    "activation_qr_rank192_group4_ridge0.1": {
+      "quality_vs_fp32_teacher": {
+        "n_tokens": 707,
+        "nll": 7.461503132735149,
+        "perplexity": 1739.7611849064306,
+        "top1_teacher_agreement": 0.38896746817538896,
+        "kl_teacher_mean": 0.7771023164544112
+      },
+      "expert_payload_bytes": 18017280,
+      "full_model_param_bytes": 134171136,
+      "compression_ratio_vs_fp32_full_model": 2.9758216849263315,
+      "serialized_expert_bytes": 18051920,
+      "serialized_method": "core_save_safetensors",
+      "fit_seconds": 5.66358650001348,
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.17321179999271408,
+          "times_s": [
+            0.14392660002340563,
+            0.17321179999271408,
+            0.19692469999426976
+          ],
+          "tokens": 21,
+          "tokens_per_s": 121.23885324719988
+        },
+        "decode_4steps": {
+          "median_s": 0.19490489998133853,
+          "times_s": [
+            0.24703269999008626,
+            0.19143669999903068,
+            0.19490489998133853
+          ],
+          "tokens_per_s": 20.522829340786128,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "rss_bytes": 1347883008,
+      "full_model_bytes_with_serialized_experts": 134205776
+    },
+    "adaptive_budget_rank128": {
+      "quality_vs_fp32_teacher": {
+        "n_tokens": 707,
+        "nll": 8.313236004560975,
+        "perplexity": 4077.4864222159326,
+        "top1_teacher_agreement": 0.17963224893917965,
+        "kl_teacher_mean": 1.44728150698218
+      },
+      "expert_payload_bytes": 12011520,
+      "full_model_param_bytes": 128165376,
+      "compression_ratio_vs_fp32_full_model": 3.1152670749391786,
+      "serialized_expert_bytes": null,
+      "serialized_method": "unavailable_no_save_method",
+      "fit_seconds": 15.134804500004975,
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.1340908000129275,
+          "times_s": [
+            0.1340908000129275,
+            0.11558680000598542,
+            0.1427280000061728
+          ],
+          "tokens": 21,
+          "tokens_per_s": 156.61029688819383
+        },
+        "decode_4steps": {
+          "median_s": 0.22315589999197982,
+          "times_s": [
+            0.2328228999977,
+            0.17529840001952834,
+            0.22315589999197982
+          ],
+          "tokens_per_s": 17.924688525572297,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "rss_bytes": 1326829568,
+      "budget_match": {
+        "budget_bytes": 12011520,
+        "actual_bytes": 12011520,
+        "unused_bytes": 0,
+        "sparse_residual_entries": 0,
+        "residual_bytes": 0,
+        "ternary_corrected_experts": 0,
+        "gate_up_ranks": {
+          "64": 1,
+          "128": 18,
+          "192": 1
+        },
+        "down_ranks": {
+          "64": 4,
+          "128": 12,
+          "192": 4
+        },
+        "layers": [
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 887808,
+              "ranks": [
+                64,
+                192
+              ],
+              "residual_bytes": 0,
+              "residual_entries": 0,
+              "calibration_error_before_residual": 82865.02215576172,
+              "calibration_error_after_residual": 82865.02215576172
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 313344,
+              "ranks": [
+                64,
+                192
+              ],
+              "residual_bytes": 0,
+              "residual_entries": 0,
+              "calibration_error_before_residual": 1360.9401454925537,
+              "calibration_error_after_residual": 1360.9401454925537
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 887808,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "residual_entries": 0,
+              "calibration_error_before_residual": 80699.53198242188,
+              "calibration_error_after_residual": 80699.53198242188
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 313344,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "residual_entries": 0,
+              "calibration_error_before_residual": 2591.804527282715,
+              "calibration_error_after_residual": 2591.804527282715
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 887808,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "residual_entries": 0,
+              "calibration_error_before_residual": 117782.41040039062,
+              "calibration_error_after_residual": 117782.41040039062
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 313344,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "residual_entries": 0,
+              "calibration_error_before_residual": 2982.4881286621094,
+              "calibration_error_after_residual": 2982.4881286621094
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 887808,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "residual_entries": 0,
+              "calibration_error_before_residual": 141354.1064453125,
+              "calibration_error_after_residual": 141354.1064453125
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 313344,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "residual_entries": 0,
+              "calibration_error_before_residual": 3427.5759887695312,
+              "calibration_error_after_residual": 3427.5759887695312
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 887808,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "residual_entries": 0,
+              "calibration_error_before_residual": 159401.7607421875,
+              "calibration_error_after_residual": 159401.7607421875
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 313344,
+              "ranks": [
+                192,
+                64
+              ],
+              "residual_bytes": 0,
+              "residual_entries": 0,
+              "calibration_error_before_residual": 6876.626800537109,
+              "calibration_error_after_residual": 6876.626800537109
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 887808,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "residual_entries": 0,
+              "calibration_error_before_residual": 177419.8681640625,
+              "calibration_error_after_residual": 177419.8681640625
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 313344,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "residual_entries": 0,
+              "calibration_error_before_residual": 4308.978576660156,
+              "calibration_error_after_residual": 4308.978576660156
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 887808,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "residual_entries": 0,
+              "calibration_error_before_residual": 175510.814453125,
+              "calibration_error_after_residual": 175510.814453125
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 313344,
+              "ranks": [
+                64,
+                192
+              ],
+              "residual_bytes": 0,
+              "residual_entries": 0,
+              "calibration_error_before_residual": 6482.388565063477,
+              "calibration_error_after_residual": 6482.388565063477
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 887808,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "residual_entries": 0,
+              "calibration_error_before_residual": 155466.7265625,
+              "calibration_error_after_residual": 155466.7265625
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 313344,
+              "ranks": [
+                64,
+                192
+              ],
+              "residual_bytes": 0,
+              "residual_entries": 0,
+              "calibration_error_before_residual": 6212.609527587891,
+              "calibration_error_after_residual": 6212.609527587891
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 887808,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "residual_entries": 0,
+              "calibration_error_before_residual": 153593.76171875,
+              "calibration_error_after_residual": 153593.76171875
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 313344,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "residual_entries": 0,
+              "calibration_error_before_residual": 18296.131103515625,
+              "calibration_error_after_residual": 18296.131103515625
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 887808,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "residual_entries": 0,
+              "calibration_error_before_residual": 168617.11328125,
+              "calibration_error_after_residual": 168617.11328125
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 313344,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "residual_entries": 0,
+              "calibration_error_before_residual": 18730.058532714844,
+              "calibration_error_after_residual": 18730.058532714844
+            }
+          }
+        ],
+        "scope": "equal per-projection rank128 ceilings, stronger than whole-model aggregate budget",
+        "ceiling_reference": "shared_rank128"
+      }
+    },
+    "adaptive_sparse_budget_rank128": {
+      "quality_vs_fp32_teacher": {
+        "n_tokens": 707,
+        "nll": 9.348183314904803,
+        "perplexity": 11477.952667540088,
+        "top1_teacher_agreement": 0.10466760961810467,
+        "kl_teacher_mean": 3.012698191058686
+      },
+      "expert_payload_bytes": 11286270,
+      "full_model_param_bytes": 127440126,
+      "compression_ratio_vs_fp32_full_model": 3.1329957724618067,
+      "serialized_expert_bytes": null,
+      "serialized_method": "unavailable_no_save_method",
+      "fit_seconds": 19.589685499988263,
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.08731509998324327,
+          "times_s": [
+            0.08381330000702292,
+            0.08731509998324327,
+            0.08775370000512339
+          ],
+          "tokens": 21,
+          "tokens_per_s": 240.50822829075534
+        },
+        "decode_4steps": {
+          "median_s": 0.1667866000207141,
+          "times_s": [
+            0.15973750001285225,
+            0.19329229998402297,
+            0.1667866000207141
+          ],
+          "tokens_per_s": 23.982742015864698,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "rss_bytes": 1349095424,
+      "budget_match": {
+        "budget_bytes": 12011520,
+        "actual_bytes": 11286270,
+        "unused_bytes": 725250,
+        "sparse_residual_entries": 379605,
+        "residual_bytes": 2277630,
+        "ternary_corrected_experts": 0,
+        "gate_up_ranks": {
+          "64": 10,
+          "128": 10
+        },
+        "down_ranks": {
+          "64": 10,
+          "128": 10
+        },
+        "layers": [
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 802734,
+              "ranks": [
+                64,
+                128
+              ],
+              "residual_bytes": 136878,
+              "residual_entries": 22813,
+              "calibration_error_before_residual": 100709.7525024414,
+              "calibration_error_after_residual": 90410.56604003906
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 306954,
+              "ranks": [
+                64,
+                128
+              ],
+              "residual_bytes": 71946,
+              "residual_entries": 11991,
+              "calibration_error_before_residual": 1757.2358388900757,
+              "calibration_error_after_residual": 1280.2176778763533
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 761274,
+              "ranks": [
+                64,
+                128
+              ],
+              "residual_bytes": 95418,
+              "residual_entries": 15903,
+              "calibration_error_before_residual": 116807.337890625,
+              "calibration_error_after_residual": 104261.55174636841
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 307266,
+              "ranks": [
+                128,
+                64
+              ],
+              "residual_bytes": 72258,
+              "residual_entries": 12043,
+              "calibration_error_before_residual": 2965.809883117676,
+              "calibration_error_after_residual": 2376.901437163353
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 871764,
+              "ranks": [
+                128,
+                64
+              ],
+              "residual_bytes": 205908,
+              "residual_entries": 34318,
+              "calibration_error_before_residual": 158101.6064453125,
+              "calibration_error_after_residual": 128500.08159065247
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 312786,
+              "ranks": [
+                128,
+                64
+              ],
+              "residual_bytes": 77778,
+              "residual_entries": 12963,
+              "calibration_error_before_residual": 3443.144088745117,
+              "calibration_error_after_residual": 2689.2669706344604
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 854760,
+              "ranks": [
+                64,
+                128
+              ],
+              "residual_bytes": 188904,
+              "residual_entries": 31484,
+              "calibration_error_before_residual": 188714.01953125,
+              "calibration_error_after_residual": 157952.1877746582
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 313086,
+              "ranks": [
+                64,
+                128
+              ],
+              "residual_bytes": 78078,
+              "residual_entries": 13013,
+              "calibration_error_before_residual": 3949.1131286621094,
+              "calibration_error_after_residual": 3103.9226710796356
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 827982,
+              "ranks": [
+                64,
+                128
+              ],
+              "residual_bytes": 162126,
+              "residual_entries": 27021,
+              "calibration_error_before_residual": 213687.603515625,
+              "calibration_error_after_residual": 181300.102104187
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 311238,
+              "ranks": [
+                128,
+                64
+              ],
+              "residual_bytes": 76230,
+              "residual_entries": 12705,
+              "calibration_error_before_residual": 8177.3155517578125,
+              "calibration_error_after_residual": 4842.264137387276
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 855846,
+              "ranks": [
+                64,
+                128
+              ],
+              "residual_bytes": 189990,
+              "residual_entries": 31665,
+              "calibration_error_before_residual": 229147.177734375,
+              "calibration_error_after_residual": 190028.3818321228
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 297708,
+              "ranks": [
+                64,
+                128
+              ],
+              "residual_bytes": 62700,
+              "residual_entries": 10450,
+              "calibration_error_before_residual": 4967.771179199219,
+              "calibration_error_after_residual": 4292.291560173035
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 825624,
+              "ranks": [
+                64,
+                128
+              ],
+              "residual_bytes": 159768,
+              "residual_entries": 26628,
+              "calibration_error_before_residual": 226824.099609375,
+              "calibration_error_after_residual": 189049.07684326172
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 309672,
+              "ranks": [
+                64,
+                128
+              ],
+              "residual_bytes": 74664,
+              "residual_entries": 12444,
+              "calibration_error_before_residual": 7940.184799194336,
+              "calibration_error_after_residual": 4922.677680969238
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 833394,
+              "ranks": [
+                64,
+                128
+              ],
+              "residual_bytes": 167538,
+              "residual_entries": 27923,
+              "calibration_error_before_residual": 190742.154296875,
+              "calibration_error_after_residual": 161530.5926513672
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 311178,
+              "ranks": [
+                64,
+                128
+              ],
+              "residual_bytes": 76170,
+              "residual_entries": 12695,
+              "calibration_error_before_residual": 7194.404052734375,
+              "calibration_error_after_residual": 5615.758266448975
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 756810,
+              "ranks": [
+                128,
+                64
+              ],
+              "residual_bytes": 90954,
+              "residual_entries": 15159,
+              "calibration_error_before_residual": 200800.7822265625,
+              "calibration_error_after_residual": 177767.25944519043
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 303102,
+              "ranks": [
+                64,
+                128
+              ],
+              "residual_bytes": 68094,
+              "residual_entries": 11349,
+              "calibration_error_before_residual": 21326.269165039062,
+              "calibration_error_after_residual": 15047.481581687927
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 815226,
+              "ranks": [
+                64,
+                128
+              ],
+              "residual_bytes": 149370,
+              "residual_entries": 24895,
+              "calibration_error_before_residual": 223826.4716796875,
+              "calibration_error_after_residual": 181261.47075271606
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 307866,
+              "ranks": [
+                128,
+                64
+              ],
+              "residual_bytes": 72858,
+              "residual_entries": 12143,
+              "calibration_error_before_residual": 22218.356689453125,
+              "calibration_error_after_residual": 13102.36142539978
+            }
+          }
+        ],
+        "scope": "equal per-projection rank128 ceilings, stronger than whole-model aggregate budget",
+        "ceiling_reference": "shared_rank128",
+        "sparse_base_budget_fraction": 0.9
+      }
+    },
+    "activation_qr_rank64_ternary_budget_rank128": {
+      "quality_vs_fp32_teacher": {
+        "n_tokens": 707,
+        "nll": 7.5048822945213045,
+        "perplexity": 1816.8913941152969,
+        "top1_teacher_agreement": 0.3988684582743989,
+        "kl_teacher_mean": 0.7295144939692388
+      },
+      "expert_payload_bytes": 10152960,
+      "full_model_param_bytes": 126306816,
+      "compression_ratio_vs_fp32_full_model": 3.1611071250501634,
+      "serialized_expert_bytes": 10200368,
+      "serialized_method": "core_save_safetensors",
+      "fit_seconds": 6.673976899997797,
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.11163109997869469,
+          "times_s": [
+            0.10849839998991229,
+            0.11219029998756014,
+            0.11163109997869469
+          ],
+          "tokens": 21,
+          "tokens_per_s": 188.1196190309685
+        },
+        "decode_4steps": {
+          "median_s": 0.1528585999913048,
+          "times_s": [
+            0.1528585999913048,
+            0.14477739998255856,
+            0.15382730000419542
+          ],
+          "tokens_per_s": 26.167974848831115,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "rss_bytes": 1331798016,
+      "full_model_bytes_with_serialized_experts": 126354224,
+      "budget_match": {
+        "budget_bytes": 12011520,
+        "actual_bytes": 10152960,
+        "unused_bytes": 1858560,
+        "sparse_residual_entries": 0,
+        "residual_bytes": 4147200,
+        "ternary_corrected_experts": 30,
+        "gate_up_ranks": {
+          "64": 20
+        },
+        "down_ranks": {
+          "64": 20
+        },
+        "layers": [
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 775680,
+              "ranks": [
+                64,
+                64
+              ],
+              "residual_bytes": 331776,
+              "corrected_experts": 2,
+              "calibration_error_before_residual": 167.99219186129912,
+              "calibration_error_after_residual": 140.98245816418284
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 239616,
+              "ranks": [
+                64,
+                64
+              ],
+              "residual_bytes": 82944,
+              "corrected_experts": 1,
+              "calibration_error_before_residual": 2.3894755025096033,
+              "calibration_error_after_residual": 2.024253642291633
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 775680,
+              "ranks": [
+                64,
+                64
+              ],
+              "residual_bytes": 331776,
+              "corrected_experts": 2,
+              "calibration_error_before_residual": 240.28047824986055,
+              "calibration_error_after_residual": 221.55865701037658
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 239616,
+              "ranks": [
+                64,
+                64
+              ],
+              "residual_bytes": 82944,
+              "corrected_experts": 1,
+              "calibration_error_before_residual": 5.9504563885095845,
+              "calibration_error_after_residual": 5.356929737769004
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 775680,
+              "ranks": [
+                64,
+                64
+              ],
+              "residual_bytes": 331776,
+              "corrected_experts": 2,
+              "calibration_error_before_residual": 300.7753273182726,
+              "calibration_error_after_residual": 263.92768835641226
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 239616,
+              "ranks": [
+                64,
+                64
+              ],
+              "residual_bytes": 82944,
+              "corrected_experts": 1,
+              "calibration_error_before_residual": 6.900360864602144,
+              "calibration_error_after_residual": 6.190378244721378
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 775680,
+              "ranks": [
+                64,
+                64
+              ],
+              "residual_bytes": 331776,
+              "corrected_experts": 2,
+              "calibration_error_before_residual": 401.5335368890941,
+              "calibration_error_after_residual": 354.1486539514866
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 239616,
+              "ranks": [
+                64,
+                64
+              ],
+              "residual_bytes": 82944,
+              "corrected_experts": 1,
+              "calibration_error_before_residual": 8.7860993003886,
+              "calibration_error_after_residual": 7.862953475624514
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 775680,
+              "ranks": [
+                64,
+                64
+              ],
+              "residual_bytes": 331776,
+              "corrected_experts": 2,
+              "calibration_error_before_residual": 445.66290894152036,
+              "calibration_error_after_residual": 388.0158300510023
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 239616,
+              "ranks": [
+                64,
+                64
+              ],
+              "residual_bytes": 82944,
+              "corrected_experts": 1,
+              "calibration_error_before_residual": 11.710493261372953,
+              "calibration_error_after_residual": 10.66292499568432
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 775680,
+              "ranks": [
+                64,
+                64
+              ],
+              "residual_bytes": 331776,
+              "corrected_experts": 2,
+              "calibration_error_before_residual": 440.4001381579976,
+              "calibration_error_after_residual": 375.48283956070736
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 239616,
+              "ranks": [
+                64,
+                64
+              ],
+              "residual_bytes": 82944,
+              "corrected_experts": 1,
+              "calibration_error_before_residual": 10.009906696389525,
+              "calibration_error_after_residual": 8.959454205664425
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 775680,
+              "ranks": [
+                64,
+                64
+              ],
+              "residual_bytes": 331776,
+              "corrected_experts": 2,
+              "calibration_error_before_residual": 418.44430399296283,
+              "calibration_error_after_residual": 391.09707850332506
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 239616,
+              "ranks": [
+                64,
+                64
+              ],
+              "residual_bytes": 82944,
+              "corrected_experts": 1,
+              "calibration_error_before_residual": 11.600910968997306,
+              "calibration_error_after_residual": 10.784913086101124
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 775680,
+              "ranks": [
+                64,
+                64
+              ],
+              "residual_bytes": 331776,
+              "corrected_experts": 2,
+              "calibration_error_before_residual": 374.81994122820936,
+              "calibration_error_after_residual": 327.13262811351655
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 239616,
+              "ranks": [
+                64,
+                64
+              ],
+              "residual_bytes": 82944,
+              "corrected_experts": 1,
+              "calibration_error_before_residual": 13.419681119570138,
+              "calibration_error_after_residual": 12.10386700265389
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 775680,
+              "ranks": [
+                64,
+                64
+              ],
+              "residual_bytes": 331776,
+              "corrected_experts": 2,
+              "calibration_error_before_residual": 377.0438718152956,
+              "calibration_error_after_residual": 349.32060092045595
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 239616,
+              "ranks": [
+                64,
+                64
+              ],
+              "residual_bytes": 82944,
+              "corrected_experts": 1,
+              "calibration_error_before_residual": 23.59588293970863,
+              "calibration_error_after_residual": 21.671978799754402
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 887808,
+              "actual_bytes": 775680,
+              "ranks": [
+                64,
+                64
+              ],
+              "residual_bytes": 331776,
+              "corrected_experts": 2,
+              "calibration_error_before_residual": 352.64169339899473,
+              "calibration_error_after_residual": 316.0343044087439
+            },
+            "down": {
+              "budget_bytes": 313344,
+              "actual_bytes": 239616,
+              "ranks": [
+                64,
+                64
+              ],
+              "residual_bytes": 82944,
+              "corrected_experts": 1,
+              "calibration_error_before_residual": 23.276969333746667,
+              "calibration_error_after_residual": 20.79467469202031
+            }
+          }
+        ],
+        "scope": "equal per-projection rank128 ceilings, stronger than whole-model aggregate budget",
+        "ceiling_reference": "shared_rank128"
+      }
+    },
+    "activation_qr_rank128_ternary_budget_int4": {
+      "quality_vs_fp32_teacher": {
+        "n_tokens": 707,
+        "nll": 7.730268659146537,
+        "perplexity": 2276.2136442637034,
+        "top1_teacher_agreement": 0.347949080622348,
+        "kl_teacher_mean": 1.0126668459286616
+      },
+      "expert_payload_bytes": 12011520,
+      "full_model_param_bytes": 128165376,
+      "compression_ratio_vs_fp32_full_model": 3.1152670749391786,
+      "serialized_expert_bytes": 12054920,
+      "serialized_method": "core_save_safetensors",
+      "fit_seconds": 8.866086599999107,
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.1259048000210896,
+          "times_s": [
+            0.1392051000148058,
+            0.1259048000210896,
+            0.12271210001199506
+          ],
+          "tokens": 21,
+          "tokens_per_s": 166.79268778062794
+        },
+        "decode_4steps": {
+          "median_s": 0.1638198000146076,
+          "times_s": [
+            0.16267920000245795,
+            0.1638198000146076,
+            0.21739409997826442
+          ],
+          "tokens_per_s": 24.417072903539896,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "rss_bytes": 1328320512,
+      "full_model_bytes_with_serialized_experts": 128208776,
+      "budget_match": {
+        "budget_bytes": 37601280,
+        "actual_bytes": 12011520,
+        "unused_bytes": 25589760,
+        "sparse_residual_entries": 0,
+        "residual_bytes": 0,
+        "ternary_corrected_experts": 0,
+        "gate_up_ranks": {
+          "128": 20
+        },
+        "down_ranks": {
+          "128": 20
+        },
+        "layers": [
+          {
+            "gate_up": {
+              "budget_bytes": 2506752,
+              "actual_bytes": 887808,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "corrected_experts": 0,
+              "calibration_error_before_residual": 48.35741886763145,
+              "calibration_error_after_residual": 48.35741886763145
+            },
+            "down": {
+              "budget_bytes": 1253376,
+              "actual_bytes": 313344,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "corrected_experts": 0,
+              "calibration_error_before_residual": 0.7827851510074069,
+              "calibration_error_after_residual": 0.7827851510074069
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 2506752,
+              "actual_bytes": 887808,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "corrected_experts": 0,
+              "calibration_error_before_residual": 64.26118167477355,
+              "calibration_error_after_residual": 64.26118167477355
+            },
+            "down": {
+              "budget_bytes": 1253376,
+              "actual_bytes": 313344,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "corrected_experts": 0,
+              "calibration_error_before_residual": 1.6999301191736873,
+              "calibration_error_after_residual": 1.6999301191736873
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 2506752,
+              "actual_bytes": 887808,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "corrected_experts": 0,
+              "calibration_error_before_residual": 83.29556106609814,
+              "calibration_error_after_residual": 83.29556106609814
+            },
+            "down": {
+              "budget_bytes": 1253376,
+              "actual_bytes": 313344,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "corrected_experts": 0,
+              "calibration_error_before_residual": 2.2123584304452764,
+              "calibration_error_after_residual": 2.2123584304452764
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 2506752,
+              "actual_bytes": 887808,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "corrected_experts": 0,
+              "calibration_error_before_residual": 97.99816305995134,
+              "calibration_error_after_residual": 97.99816305995134
+            },
+            "down": {
+              "budget_bytes": 1253376,
+              "actual_bytes": 313344,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "corrected_experts": 0,
+              "calibration_error_before_residual": 2.4875340421948997,
+              "calibration_error_after_residual": 2.4875340421948997
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 2506752,
+              "actual_bytes": 887808,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "corrected_experts": 0,
+              "calibration_error_before_residual": 114.35917344774644,
+              "calibration_error_after_residual": 114.35917344774644
+            },
+            "down": {
+              "budget_bytes": 1253376,
+              "actual_bytes": 313344,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "corrected_experts": 0,
+              "calibration_error_before_residual": 4.078979921433698,
+              "calibration_error_after_residual": 4.078979921433698
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 2506752,
+              "actual_bytes": 887808,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "corrected_experts": 0,
+              "calibration_error_before_residual": 120.38439026069724,
+              "calibration_error_after_residual": 120.38439026069724
+            },
+            "down": {
+              "budget_bytes": 1253376,
+              "actual_bytes": 313344,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "corrected_experts": 0,
+              "calibration_error_before_residual": 3.119047004130146,
+              "calibration_error_after_residual": 3.119047004130146
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 2506752,
+              "actual_bytes": 887808,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "corrected_experts": 0,
+              "calibration_error_before_residual": 106.33906685649983,
+              "calibration_error_after_residual": 106.33906685649983
+            },
+            "down": {
+              "budget_bytes": 1253376,
+              "actual_bytes": 313344,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "corrected_experts": 0,
+              "calibration_error_before_residual": 3.4800013158967524,
+              "calibration_error_after_residual": 3.4800013158967524
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 2506752,
+              "actual_bytes": 887808,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "corrected_experts": 0,
+              "calibration_error_before_residual": 115.41131744280516,
+              "calibration_error_after_residual": 115.41131744280516
+            },
+            "down": {
+              "budget_bytes": 1253376,
+              "actual_bytes": 313344,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "corrected_experts": 0,
+              "calibration_error_before_residual": 3.871957288178778,
+              "calibration_error_after_residual": 3.871957288178778
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 2506752,
+              "actual_bytes": 887808,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "corrected_experts": 0,
+              "calibration_error_before_residual": 126.81375406220344,
+              "calibration_error_after_residual": 126.81375406220344
+            },
+            "down": {
+              "budget_bytes": 1253376,
+              "actual_bytes": 313344,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "corrected_experts": 0,
+              "calibration_error_before_residual": 8.80658865120529,
+              "calibration_error_after_residual": 8.80658865120529
+            }
+          },
+          {
+            "gate_up": {
+              "budget_bytes": 2506752,
+              "actual_bytes": 887808,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "corrected_experts": 0,
+              "calibration_error_before_residual": 127.70479728038976,
+              "calibration_error_after_residual": 127.70479728038976
+            },
+            "down": {
+              "budget_bytes": 1253376,
+              "actual_bytes": 313344,
+              "ranks": [
+                128,
+                128
+              ],
+              "residual_bytes": 0,
+              "corrected_experts": 0,
+              "calibration_error_before_residual": 8.875312600485456,
+              "calibration_error_after_residual": 8.875312600485456
+            }
+          }
+        ],
+        "scope": "equal per-projection rank128 ceilings, stronger than whole-model aggregate budget",
+        "ceiling_reference": "int4"
+      }
+    }
+  },
+  "failures": [],
+  "calibration": {
+    "sample_cap_per_expert": 192,
+    "experts": 80,
+    "covered_experts": 80,
+    "rare_lt8_samples": 0,
+    "clipped_experts": 34,
+    "routed_total": 20520,
+    "retained_total": 11333,
+    "samples_per_expert": {
+      "min": 8,
+      "median": 171.0,
+      "max": 192
+    },
+    "capture_payload_bytes": 52267796,
+    "layers": [
+      {
+        "routed_rows": [
+          491,
+          19,
+          15,
+          56,
+          171,
+          290,
+          8,
+          1002
+        ],
+        "retained_rows": [
+          192,
+          19,
+          15,
+          56,
+          171,
+          192,
+          8,
+          192
+        ],
+        "missing_experts": [],
+        "bytes": 3897140
+      },
+      {
+        "routed_rows": [
+          104,
+          51,
+          1003,
+          253,
+          71,
+          253,
+          98,
+          219
+        ],
+        "retained_rows": [
+          104,
+          51,
+          192,
+          192,
+          71,
+          192,
+          98,
+          192
+        ],
+        "missing_experts": [],
+        "bytes": 5036304
+      },
+      {
+        "routed_rows": [
+          126,
+          163,
+          390,
+          178,
+          704,
+          283,
+          171,
+          37
+        ],
+        "retained_rows": [
+          126,
+          163,
+          192,
+          178,
+          192,
+          192,
+          171,
+          37
+        ],
+        "missing_experts": [],
+        "bytes": 5769612
+      },
+      {
+        "routed_rows": [
+          374,
+          83,
+          140,
+          234,
+          104,
+          248,
+          359,
+          510
+        ],
+        "retained_rows": [
+          192,
+          83,
+          140,
+          192,
+          104,
+          192,
+          192,
+          192
+        ],
+        "missing_experts": [],
+        "bytes": 5935644
+      },
+      {
+        "routed_rows": [
+          140,
+          142,
+          147,
+          619,
+          138,
+          191,
+          472,
+          203
+        ],
+        "retained_rows": [
+          140,
+          142,
+          147,
+          192,
+          138,
+          191,
+          192,
+          192
+        ],
+        "missing_experts": [],
+        "bytes": 6152408
+      },
+      {
+        "routed_rows": [
+          140,
+          74,
+          393,
+          435,
+          556,
+          192,
+          71,
+          191
+        ],
+        "retained_rows": [
+          140,
+          74,
+          192,
+          192,
+          192,
+          192,
+          71,
+          191
+        ],
+        "missing_experts": [],
+        "bytes": 5737328
+      },
+      {
+        "routed_rows": [
+          540,
+          51,
+          150,
+          143,
+          734,
+          219,
+          97,
+          118
+        ],
+        "retained_rows": [
+          192,
+          51,
+          150,
+          143,
+          192,
+          192,
+          97,
+          118
+        ],
+        "missing_experts": [],
+        "bytes": 5234620
+      },
+      {
+        "routed_rows": [
+          89,
+          522,
+          56,
+          63,
+          474,
+          334,
+          65,
+          449
+        ],
+        "retained_rows": [
+          89,
+          192,
+          56,
+          63,
+          192,
+          192,
+          65,
+          192
+        ],
+        "missing_experts": [],
+        "bytes": 4801092
+      },
+      {
+        "routed_rows": [
+          595,
+          238,
+          46,
+          192,
+          110,
+          41,
+          782,
+          48
+        ],
+        "retained_rows": [
+          192,
+          192,
+          46,
+          192,
+          110,
+          41,
+          192,
+          48
+        ],
+        "missing_experts": [],
+        "bytes": 4671956
+      },
+      {
+        "routed_rows": [
+          56,
+          994,
+          314,
+          89,
+          229,
+          44,
+          160,
+          166
+        ],
+        "retained_rows": [
+          56,
+          192,
+          192,
+          89,
+          192,
+          44,
+          160,
+          166
+        ],
+        "missing_experts": [],
+        "bytes": 5031692
+      }
+    ],
+    "capture_seconds": 3.865624600002775
+  }
+}
