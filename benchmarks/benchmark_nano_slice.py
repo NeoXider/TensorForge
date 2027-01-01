@@ -73,10 +73,10 @@ def _file_sha256(path):
     return digest.hexdigest()
 
 
-def validate_source(w1, w2, manifest):
+def validate_source(w1, w2, manifest, *, layer=LAYER):
     if (manifest.get("model_id") != source.MODEL_ID or manifest.get("revision") != source.REVISION
-            or manifest.get("layer") != LAYER or tuple(manifest.get("expert_ids", ())) != EXPERT_IDS):
-        raise ValueError("benchmark requires the pinned Nano layer5 experts 0..15")
+            or manifest.get("layer") != layer or tuple(manifest.get("expert_ids", ())) != EXPERT_IDS):
+        raise ValueError(f"benchmark requires the pinned Nano layer{layer} experts 0..15")
     if (w1.shape != EXPECTED_SHAPES["w1"] or w2.shape != EXPECTED_SHAPES["w2"]
             or w1.nbytes + w2.nbytes != SOURCE_BYTES or manifest.get("packed_payload_bytes") != SOURCE_BYTES):
         raise ValueError("unexpected selected Nano projection geometry or packed bytes")
@@ -776,11 +776,12 @@ def run(args):
         monitor.sample(force=True, starting=True)
         free = monitor.summary()["min_sampled_free_ram_bytes"]
     w1, w2, manifest = source.load_nano_slice(args.cache_dir)
-    validate_source(w1, w2, manifest)
+    layer = getattr(args, "layer", LAYER)
+    validate_source(w1, w2, manifest, layer=layer)
     if monitor is not None:
         monitor.sample(force=True)
     report = {
-        "schema": 1, "scope": "official packed Nano layer5 expert group reference, weight-only synthetic projections",
+        "schema": 1, "scope": f"official packed Nano layer{layer} expert group reference, weight-only synthetic projections",
         "source": public_streamed_receipt(manifest) if monitor is not None else manifest,
         "source_manifest_sha256": _file_sha256(args.cache_dir / source.MANIFEST_FILE),
         "settings": {"modes": list(MODES) + ([OPTIONAL_MODE] if args.include_vq8 else []), "batches": ([1, 8, 32] if args.batch32 else [1, 8]),
@@ -799,7 +800,7 @@ def run(args):
         ],
     }
     if monitor is not None:
-        report["scope"] = "official packed Nano layer5 expert group reference, streamed weight-only synthetic projections"
+        report["scope"] = f"official packed Nano layer{layer} expert group reference, streamed weight-only synthetic projections"
         report["settings"].update(streamed=True, randomized={**RANDOMIZED_OPTIONS, "row_chunk": STREAM_ROW_CHUNK},
                                   vq={**VQ_OPTIONS, "row_chunk": STREAM_ROW_CHUNK},
                                   row_chunk=STREAM_ROW_CHUNK, guard_interval_seconds=STREAM_GUARD_INTERVAL_SECONDS,
@@ -810,7 +811,7 @@ def run(args):
             "selected decoded expert plus row tiles and compact/serialization scratch. RSS/free RAM are sampled, not peak memory."
         )
     if orientation:
-        report["scope"] = "official packed Nano layer5 expert group reference, streamed input/output orientation study"
+        report["scope"] = f"official packed Nano layer{layer} expert group reference, streamed input/output orientation study"
         report["settings"]["orientation_study"] = True
         report["settings"]["projection_modes"] = {key: list(modes) for key, modes in ORIENTATION_MODES.items()}
         report["settings"]["modes"] = list(ORIENTATION_MODES["w1"])
@@ -869,6 +870,7 @@ def run(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache-dir", type=Path, default=source.DEFAULT_CACHE)
+    parser.add_argument("--layer", type=int, choices=source.LAYERS, default=LAYER, help="pinned main routed layer matching the local cache")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--streamed", action="store_true", help="fit from bounded source/residual row tiles instead of decoding a bank")
     parser.add_argument("--orientation-study", action="store_true",

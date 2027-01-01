@@ -10,6 +10,16 @@ from tensorforge.output_basis import OutputQuantizedCorrection
 from tensorforge.quantized_correction import QuantizedCorrection
 
 
+def test_validate_source_explicit_later_layer():
+    w1 = SimpleNamespace(shape=bench.EXPECTED_SHAPES["w1"], nbytes=bench.SOURCE_BYTES // 2)
+    w2 = SimpleNamespace(shape=bench.EXPECTED_SHAPES["w2"], nbytes=bench.SOURCE_BYTES // 2)
+    manifest = {"model_id": bench.source.MODEL_ID, "revision": bench.source.REVISION,
+                "layer": 66, "expert_ids": list(range(16)), "packed_payload_bytes": bench.SOURCE_BYTES}
+    bench.validate_source(w1, w2, manifest, layer=66)
+    with pytest.raises(ValueError, match="layer5"):
+        bench.validate_source(w1, w2, manifest)
+
+
 def tiny_bank():
     generator = torch.Generator().manual_seed(7)
     packed = torch.randint(0, 256, (3, 5, 16), generator=generator, dtype=torch.uint8)

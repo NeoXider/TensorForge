@@ -215,3 +215,12 @@ the unchanged 5,466,821,280-byte text GGUF remainder from the
 It assumes one independently stored dictionary per group and does not
 include new container metadata. This is a size estimate only; full Nano
 conversion, quality, memory and inference speed must be evaluated separately.
+
+## Independent depth replication
+
+The identical orientation study was repeated for experts 0–15 of main routed layer 66. Select the corresponding verified local cache explicitly. The source and result receipts remain independent of layer 5.
+
+```powershell
+py -3.13 -B -m benchmarks.nano_mxfp4_source --fetch --layer 66 --cache-dir .cache/nano-mxfp4-l66-e0-15
+py -3.13 -B -m benchmarks.benchmark_nano_slice --streamed --orientation-study --layer 66 --cache-dir .cache/nano-mxfp4-l66-e0-15 --native-library .cache/native-lookup/Release/tensorforge_native_lookup.dll --out results/benchmark_nano_slice_orientation_layer66_cpu.json
+```
