@@ -1,0 +1,185 @@
+{
+  "schema": 1,
+  "scope": "one Granite down projection bank and unchanged router, no full-model inference",
+  "source_dtype": "bfloat16",
+  "compute_dtype": "float32",
+  "timing_note": "warm CPU reference execution on one selected expert, including cast/dequantization; not optimized inference throughput",
+  "bank_shape": [
+    32,
+    1024,
+    512
+  ],
+  "router_shape": [
+    32,
+    1024
+  ],
+  "bank_sha256": "2f4d6f8ac04bcc35359fb4285d07115bc81a3047dd320db55bdff07ddf7de735",
+  "router_sha256": "bdc8b8c211e814db29d32ba869ab9b2005c8c9df882253d2d796e8b3b04194f9",
+  "settings": {
+    "shared_rank": 128,
+    "shared_group_size": 4,
+    "quant_group_size": 64,
+    "input_seed": 128,
+    "input_tokens": 4
+  },
+  "configs": {
+    "raw_bf16": {
+      "storage": "raw",
+      "expert_payload_bytes_independent": 33554432,
+      "expert_payload_bytes_codec": 33554432,
+      "router_payload_bytes": 65536,
+      "total_payload_bytes": 33619968,
+      "serialized_file_bytes": {
+        "expert-bank-000.safetensors": 33554520,
+        "router.safetensors": 65616
+      },
+      "total_serialized_bytes": 33620136,
+      "router_exact": true,
+      "router_sha256": "bdc8b8c211e814db29d32ba869ab9b2005c8c9df882253d2d796e8b3b04194f9",
+      "weight_relative_sse": 0.0,
+      "projection_relative_sse": 0.0,
+      "direct_vs_reconstructed_max_abs_error": 0.0,
+      "direct_vs_reconstructed_relative_sse": 0.0,
+      "actual_ranks": null,
+      "selected_expert_cpu_seconds": {
+        "expert_idx": 0,
+        "tokens": 4,
+        "warmup": 2,
+        "repeats": 5,
+        "median": 0.00010899998596869409,
+        "samples": [
+          0.00011059999815188348,
+          0.00010430000838823617,
+          0.00010899998596869409,
+          0.00010470001143403351,
+          0.00011259998427703977
+        ]
+      },
+      "compression_ratio_vs_raw_payload": 1.0,
+      "compression_ratio_vs_raw_serialized": 1.0
+    },
+    "int4": {
+      "storage": "int4",
+      "expert_payload_bytes_independent": 8912896,
+      "expert_payload_bytes_codec": 8912896,
+      "router_payload_bytes": 65536,
+      "total_payload_bytes": 8978432,
+      "serialized_file_bytes": {
+        "expert-bank-000.safetensors": 278792,
+        "expert-bank-001.safetensors": 278792,
+        "expert-bank-002.safetensors": 278792,
+        "expert-bank-003.safetensors": 278792,
+        "expert-bank-004.safetensors": 278792,
+        "expert-bank-005.safetensors": 278792,
+        "expert-bank-006.safetensors": 278792,
+        "expert-bank-007.safetensors": 278792,
+        "expert-bank-008.safetensors": 278792,
+        "expert-bank-009.safetensors": 278792,
+        "expert-bank-010.safetensors": 278792,
+        "expert-bank-011.safetensors": 278792,
+        "expert-bank-012.safetensors": 278792,
+        "expert-bank-013.safetensors": 278792,
+        "expert-bank-014.safetensors": 278792,
+        "expert-bank-015.safetensors": 278792,
+        "expert-bank-016.safetensors": 278792,
+        "expert-bank-017.safetensors": 278792,
+        "expert-bank-018.safetensors": 278792,
+        "expert-bank-019.safetensors": 278792,
+        "expert-bank-020.safetensors": 278792,
+        "expert-bank-021.safetensors": 278792,
+        "expert-bank-022.safetensors": 278792,
+        "expert-bank-023.safetensors": 278792,
+        "expert-bank-024.safetensors": 278792,
+        "expert-bank-025.safetensors": 278792,
+        "expert-bank-026.safetensors": 278792,
+        "expert-bank-027.safetensors": 278792,
+        "expert-bank-028.safetensors": 278792,
+        "expert-bank-029.safetensors": 278792,
+        "expert-bank-030.safetensors": 278792,
+        "expert-bank-031.safetensors": 278792,
+        "router.safetensors": 65616
+      },
+      "total_serialized_bytes": 8986960,
+      "router_exact": true,
+      "router_sha256": "bdc8b8c211e814db29d32ba869ab9b2005c8c9df882253d2d796e8b3b04194f9",
+      "weight_relative_sse": 0.012387377126051957,
+      "projection_relative_sse": 0.01244514959003546,
+      "direct_vs_reconstructed_max_abs_error": 0.0,
+      "direct_vs_reconstructed_relative_sse": 0.0,
+      "actual_ranks": null,
+      "selected_expert_cpu_seconds": {
+        "expert_idx": 0,
+        "tokens": 4,
+        "warmup": 2,
+        "repeats": 5,
+        "median": 0.0015218000044114888,
+        "samples": [
+          0.001217999990331009,
+          0.0014080999826546758,
+          0.0018670999852474779,
+          0.0019308000046294183,
+          0.0015218000044114888
+        ]
+      },
+      "compression_ratio_vs_raw_payload": 3.7445255474452557,
+      "compression_ratio_vs_raw_serialized": 3.7409909468830396
+    },
+    "shared_rank128": {
+      "storage": "shared",
+      "expert_payload_bytes_independent": 2506752,
+      "expert_payload_bytes_codec": 2506752,
+      "router_payload_bytes": 65536,
+      "total_payload_bytes": 2572288,
+      "serialized_file_bytes": {
+        "expert-bank-000.safetensors": 2513176,
+        "router.safetensors": 65616
+      },
+      "total_serialized_bytes": 2578792,
+      "router_exact": true,
+      "router_sha256": "bdc8b8c211e814db29d32ba869ab9b2005c8c9df882253d2d796e8b3b04194f9",
+      "weight_relative_sse": 0.5947898406619011,
+      "projection_relative_sse": 0.5994175447507111,
+      "direct_vs_reconstructed_max_abs_error": 1.0728836059570312e-06,
+      "direct_vs_reconstructed_relative_sse": 2.2262240890051099e-13,
+      "actual_ranks": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128
+      ],
+      "selected_expert_cpu_seconds": {
+        "expert_idx": 0,
+        "tokens": 4,
+        "warmup": 2,
+        "repeats": 5,
+        "median": 0.0005532999930437654,
+        "samples": [
+          0.0006955999997444451,
+          0.0005532999930437654,
+          0.00047060000360943377,
+          0.0005641000170726329,
+          0.000531600002432242
+        ]
+      },
+      "compression_ratio_vs_raw_payload": 13.070063694267516,
+      "compression_ratio_vs_raw_serialized": 13.037164687962425
+    }
+  },
+  "source": {
+    "model": "ibm-granite/granite-3.0-1b-a400m-instruct",
+    "revision": "ffec3c35bdfd97a06f0b4cd5fcc92cd9b1584445",
+    "checkpoint_verified_bytes": 2673985163,
+    "bank_key": "model.layers.0.block_sparse_moe.output_linear.weight",
+    "router_key": "model.layers.0.block_sparse_moe.router.layer.weight",
+    "checkpoint_access": "safe_open slices only; streaming digest verified"
+  },
+  "environment": {
+    "device": "cpu",
+    "torch": "2.14.1+cpu",
+    "threads": 2
+  }
+}

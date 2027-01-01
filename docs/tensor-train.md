@@ -110,5 +110,9 @@ can badly approximate a general pretrained matrix. FP32 cores with all
 feasible bond ranks provide a numerical roundtrip reference; low-rank
 truncation and INT4 storage introduce approximation. Unit tests use small
 synthetic structured and random CPU tensors and compare direct contractions
-against the corresponding reconstructed matrix. No trained-model inference
+against the corresponding reconstructed matrix. A synthetic
+[out_dims=[8, 8, 6], in_dims=[8, 8, 12]] matrix of shape [384, 768] is also
+exercised with scalar rank caps 16 and 32; caps above the feasible unfolding
+ranks shrink, for example cap 100 gives bond ranks (1, 64, 72, 1). The test
+suite caps PyTorch to at most two CPU threads. No trained-model inference
 or production speed claim is made by this baseline.

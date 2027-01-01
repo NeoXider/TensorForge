@@ -69,6 +69,9 @@ With 8192 train calibration tokens and 2048 validation targets, the preselected 
 
 ## Experiment tools
 
+- [Granite 1.3B transfer slice](results/benchmark_granite_slice_cpu.json): all 32 expert down projections and router, raw BF16 33.62 MB, INT4 8.98 MB (relative SSE 0.0124), shared rank128 2.57 MB (SSE 0.5948). This verifies another architecture's tensor codec, without full-model quality evidence.
+- [QAT healing](docs/healing.md): trainable FP32 factors with actual INT4 forward/export; synthetic held-out improvement only so far.
+
 - [Tensor-train baseline](docs/tensor-train.md): a real TinyMoE expert-bank slice shrank from 9.45 MB to 0.091 MB with rank16 INT4 cores, but relative weight SSE was 0.914. Rank32 INT4 reached SSE 0.721 at 0.309 MB, worse than shared rank128 at a similar payload. [Raw TT results](results/benchmark_tt_slice_cpu.json).
 
 - [Nonlinear mixed bases](docs/mixture-basis.md): on one real projection bank, two compact bases lowered normalized weight SSE from 0.6142 (shared rank128) to 0.3391 at 940096 bytes vs 313344; INT4 achieved 0.0117 at 1253376 bytes. [Raw slice measurement](results/benchmark_mixture_slice_cpu.json).
