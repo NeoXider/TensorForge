@@ -11,6 +11,8 @@ Representations:
   * ``raw``: exact original tensor bytes/dtype/shape.
   * ``packed_int4``: :class:`tensorforge.codec.PackedInt4` payload.
   * ``shared_basis``: :class:`tensorforge.codec.SharedBasis` payload.
+  * ``vector_codebook``: full-rank shared vector dictionary payload.
+  * ``quantized_correction``: vector dictionary plus shared-rank correction.
 
 Only JSON and safetensors are read/written; pickle and ``torch.load`` are never
 used. Tied/identical logical tensor names are stored as separate payloads with
@@ -32,21 +34,35 @@ import tempfile
 from dataclasses import dataclass, replace
 from os import PathLike
 from pathlib import Path, PurePosixPath
-from typing import Iterator, Mapping, Sequence
+from typing import Mapping, Sequence
 
 import torch
 import torch.nn.functional as F
 
 from .codec import PackedInt4, SharedBasis, factorize_group, pack_int4
+from .quantized_correction import QuantizedCorrection, fit_quantized_correction
+from .vector_codebook import VectorCodebook, pack_vector_codebook
 
 FORMAT_NAME = "tensorforge-archive"
-FORMAT_VERSION = 1
+LEGACY_FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 MANIFEST_NAME = "manifest.json"
 PAYLOADS_DIR = "payloads"
-REPRESENTATIONS = ("raw", "packed_int4", "shared_basis")
+LEGACY_REPRESENTATIONS = ("raw", "packed_int4", "shared_basis")
+VECTOR_REPRESENTATIONS = ("vector_codebook", "quantized_correction")
+REPRESENTATIONS = (*LEGACY_REPRESENTATIONS, *VECTOR_REPRESENTATIONS)
 DEFAULT_RANK = 128
 DEFAULT_GROUP_SIZE = 4
 DEFAULT_QUANT_GROUP_SIZE = 64
+DEFAULT_BLOCK_SIZE = 8
+DEFAULT_SCALE_GROUP_SIZE = 64
+DEFAULT_CODEBOOK_SIZE = 256
+DEFAULT_STAGES = 1
+DEFAULT_VQ_SEED = 0
+DEFAULT_VQ_SAMPLE_SIZE = 4096
+DEFAULT_VQ_ITERATIONS = 6
+DEFAULT_VQ_CHUNK_SIZE = 4096
+DEFAULT_VQ_ORDER = "base-first"
 DEFAULT_UNPACK_BYTES = 64 * 1024 * 1024  # small fixtures only
 _SAFE_FILE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
@@ -92,6 +108,15 @@ def _bool(value: object, name: str) -> bool:
     if type(value) is not bool:
         raise ArchiveError(f"{name} must be a boolean")
     return value
+
+
+def _validate_vector_geometry(block_size: object, scale_group_size: object,
+                              codebook_size: object, stages: object) -> None:
+    for value, name in ((block_size, "block_size"), (scale_group_size, "scale_group_size"),
+                        (codebook_size, "codebook_size"), (stages, "stages")):
+        _positive_int(value, name)
+    if codebook_size > 256 or stages not in (1, 2):
+        raise ArchiveError("vector codebook supports K <= 256 and one or two stages")
 
 
 def _shape(value: object, name: str = "shape") -> tuple[int, ...]:
@@ -230,6 +255,15 @@ class Rule:
     quantize: bool = True
     dims: int | None = None
     reshape: tuple[int, ...] | None = None
+    block_size: int = DEFAULT_BLOCK_SIZE
+    scale_group_size: int = DEFAULT_SCALE_GROUP_SIZE
+    codebook_size: int = DEFAULT_CODEBOOK_SIZE
+    stages: int = DEFAULT_STAGES
+    seed: int = DEFAULT_VQ_SEED
+    sample_size: int = DEFAULT_VQ_SAMPLE_SIZE
+    iterations: int = DEFAULT_VQ_ITERATIONS
+    chunk_size: int = DEFAULT_VQ_CHUNK_SIZE
+    order: str = DEFAULT_VQ_ORDER
 
     def __post_init__(self) -> None:
         if not isinstance(self.pattern, str) or not self.pattern:
@@ -238,16 +272,28 @@ class Rule:
             re.compile(self.pattern)
         except re.error as exc:
             raise ArchiveError(f"invalid rule regex: {exc}") from exc
-        if self.representation not in ("packed_int4", "shared_basis"):
+        if self.representation not in REPRESENTATIONS[1:]:
             raise ArchiveError(f"invalid rule representation: {self.representation!r}")
         _positive_int(self.rank, "rank")
         _positive_int(self.group_size, "group_size")
         _positive_int(self.quant_group_size, "quant_group_size")
         _bool(self.quantize, "quantize")
-        if self.dims is not None and self.dims not in (2, 3):
+        if self.dims is not None and (type(self.dims) is not int or self.dims not in (2, 3)):
             raise ArchiveError("rule dims must be 2 or 3")
         if self.reshape is not None and len(_shape(self.reshape, "reshape")) != 3:
             raise ArchiveError("reshape must be a 3D [experts,out,in] shape")
+        if self.representation in VECTOR_REPRESENTATIONS:
+            _validate_vector_geometry(self.block_size, self.scale_group_size, self.codebook_size, self.stages)
+            if type(self.seed) is not int:
+                raise ArchiveError("vector seed must be an integer")
+            for value, name in ((self.sample_size, "sample_size"), (self.iterations, "iterations"),
+                                (self.chunk_size, "chunk_size")):
+                _positive_int(value, name)
+        if self.representation == "quantized_correction":
+            if self.order not in ("base-first", "factor-first"):
+                raise ArchiveError("quantized correction order must be base-first or factor-first")
+            if not self.quantize:
+                raise ArchiveError("quantized correction uses packed INT4 factors")
 
     def matches(self, name: str) -> bool:
         return re.fullmatch(self.pattern, name) is not None
@@ -262,7 +308,7 @@ class Rule:
                 quant_group_size if self.quant_group_size == DEFAULT_QUANT_GROUP_SIZE
                 else self.quant_group_size
             ),
-            quantize=quantize and self.quantize,
+            quantize=self.quantize if self.representation in VECTOR_REPRESENTATIONS else quantize and self.quantize,
         )
 
 
@@ -279,6 +325,33 @@ def rank128(pattern: str, *, group_size: int = DEFAULT_GROUP_SIZE,
 def int4(pattern: str, *, quant_group_size: int = DEFAULT_QUANT_GROUP_SIZE) -> Rule:
     """Convenience rule: groupwise packed INT4."""
     return Rule(pattern, "packed_int4", quant_group_size=quant_group_size)
+
+
+def vector_codebook(pattern: str, *, block_size: int = DEFAULT_BLOCK_SIZE,
+                    scale_group_size: int = DEFAULT_SCALE_GROUP_SIZE,
+                    codebook_size: int = DEFAULT_CODEBOOK_SIZE, stages: int = DEFAULT_STAGES,
+                    seed: int = DEFAULT_VQ_SEED, sample_size: int = DEFAULT_VQ_SAMPLE_SIZE,
+                    iterations: int = DEFAULT_VQ_ITERATIONS, chunk_size: int = DEFAULT_VQ_CHUNK_SIZE,
+                    dims: int | None = None, reshape: tuple[int, ...] | None = None) -> Rule:
+    """Explicit full-rank vector codebook rule."""
+    return Rule(pattern, "vector_codebook", dims=dims, reshape=reshape, block_size=block_size,
+                scale_group_size=scale_group_size, codebook_size=codebook_size, stages=stages,
+                seed=seed, sample_size=sample_size, iterations=iterations, chunk_size=chunk_size)
+
+
+def quantized_correction(pattern: str, *, rank: int = DEFAULT_RANK,
+                         group_size: int = DEFAULT_GROUP_SIZE, quant_group_size: int = DEFAULT_QUANT_GROUP_SIZE,
+                         order: str = DEFAULT_VQ_ORDER, block_size: int = DEFAULT_BLOCK_SIZE,
+                         scale_group_size: int = DEFAULT_SCALE_GROUP_SIZE,
+                         codebook_size: int = DEFAULT_CODEBOOK_SIZE, stages: int = DEFAULT_STAGES,
+                         seed: int = DEFAULT_VQ_SEED, sample_size: int = DEFAULT_VQ_SAMPLE_SIZE,
+                         iterations: int = DEFAULT_VQ_ITERATIONS, chunk_size: int = DEFAULT_VQ_CHUNK_SIZE,
+                         dims: int | None = None, reshape: tuple[int, ...] | None = None) -> Rule:
+    """Full-rank VQ plus weight-space shared factors; no calibration required."""
+    return Rule(pattern, "quantized_correction", rank=rank, group_size=group_size,
+                quant_group_size=quant_group_size, order=order, dims=dims, reshape=reshape,
+                block_size=block_size, scale_group_size=scale_group_size, codebook_size=codebook_size,
+                stages=stages, seed=seed, sample_size=sample_size, iterations=iterations, chunk_size=chunk_size)
 
 
 @dataclass(frozen=True)
@@ -379,6 +452,34 @@ def _select_rule(name: str, rules: Sequence[Rule]) -> Rule | None:
     return None
 
 
+def _vector_options(rule: Rule) -> dict[str, int]:
+    keys = ("block_size", "scale_group_size", "codebook_size", "stages",
+            "seed", "sample_size", "iterations", "chunk_size")
+    return {key: getattr(rule, key) for key in keys}
+
+
+def _shared_details(shared: SharedBasis) -> dict[str, object]:
+    return {"rank": shared.rank, "group_size": shared.group_size, "quantize": shared.quantize,
+            "quant_group_size": shared.quant_group_size, "actual_ranks": list(shared.ranks)}
+
+
+def _vector_details(vector: VectorCodebook) -> dict[str, object]:
+    return {"block_size": vector.block_size, "scale_group_size": vector.scale_group_size,
+            "codebook_size": vector.codebook_size, "stages": vector.stages}
+
+
+def _rule_record(rule: Rule) -> dict[str, object]:
+    record = {"pattern": rule.pattern, "representation": rule.representation,
+              "rank": rule.rank, "group_size": rule.group_size,
+              "quant_group_size": rule.quant_group_size, "quantize": rule.quantize,
+              "dims": rule.dims, "reshape": list(rule.reshape) if rule.reshape else None}
+    if rule.representation in VECTOR_REPRESENTATIONS:
+        record.update(_vector_options(rule))
+    if rule.representation == "quantized_correction":
+        record["order"] = rule.order
+    return record
+
+
 def _encode_tensor(
     tensor: torch.Tensor, rule: Rule | None, name: str,
     reshape: Mapping[str, Sequence[int]] | None = None,
@@ -401,23 +502,30 @@ def _encode_tensor(
         return "packed_int4", packed, {
             "group_size": rule.quant_group_size, "view_shape": list(view_shape),
         }
-    # shared_basis: 3D requires an explicit expert-stack declaration.
+    # Each expert-aware codec requires an explicit 3D expert-stack declaration.
     if len(view_shape) == 3 and rule.dims != 3:
         return "raw", tensor, {"raw_reason": "requires_explicit_dims3"}
+    weights = tensor.detach().reshape(view_shape)
+    if rule.representation == "vector_codebook":
+        vector = pack_vector_codebook(weights, **_vector_options(rule))
+        return "vector_codebook", vector, {"view_shape": list(view_shape), **_vector_details(vector)}
+    if rule.representation == "quantized_correction":
+        hybrid = fit_quantized_correction(weights, rank=rule.rank, group_size=rule.group_size,
+                                          quant_group_size=rule.quant_group_size, order=rule.order,
+                                          **_vector_options(rule))
+        return "quantized_correction", hybrid, {
+            "view_shape": list(view_shape), **_vector_details(hybrid.base),
+            **_shared_details(hybrid.correction), "order": hybrid.order,
+        }
     shared = factorize_group(
-        tensor.detach().reshape(view_shape),
+        weights,
         rank=rule.rank,
         group_size=rule.group_size,
         quantize=rule.quantize,
         quant_group_size=rule.quant_group_size,
     )
     return "shared_basis", shared, {
-        "view_shape": list(view_shape),
-        "rank": rule.rank,
-        "group_size": rule.group_size,
-        "quantize": rule.quantize,
-        "quant_group_size": rule.quant_group_size,
-        "actual_ranks": list(shared.ranks),
+        "view_shape": list(view_shape), **_shared_details(shared),
     }
 
 
@@ -444,8 +552,8 @@ def pack(
 
     By default all tensors are preserved raw. Compression happens only for
     names matching an explicit :class:`Rule`; unsupported/nonfloating tensors
-    remain raw. ``output`` must not exist. ``reshape`` maps a rule pattern to
-    an explicit 3D ``[experts,out,in]`` view with identical element count.
+    remain raw. ``output`` must not exist. ``reshape`` maps a name or pattern
+    to an explicit 2D or 3D view with identical element count.
     Returns the manifest dictionary.
     """
     src_path = Path(source)
@@ -501,7 +609,7 @@ def pack(
 
                     save_file({name: obj.detach().cpu().contiguous()}, str(dest))
                 else:
-                    obj.save(dest)  # PackedInt4.save / SharedBasis.save
+                    obj.save(dest)
                 size = dest.stat().st_size
                 payload_bytes += size
                 record: dict[str, object] = {
@@ -523,7 +631,8 @@ def pack(
                 })
         manifest = {
             "format": FORMAT_NAME,
-            "version": FORMAT_VERSION,
+            "version": (FORMAT_VERSION if any(r.representation in VECTOR_REPRESENTATIONS for r in resolved_rules)
+                        else LEGACY_FORMAT_VERSION),
             "source": {"kind": "indexed-dir" if src_path.is_dir() else "safetensors-file"},
             "options": {
                 "rank": rank,
@@ -531,13 +640,7 @@ def pack(
                 "quant_group_size": quant_group_size,
                 "quantize": quantize,
                 "compute_sha256": compute_sha256,
-                "rules": [
-                    {"pattern": r.pattern, "representation": r.representation,
-                     "rank": r.rank, "group_size": r.group_size,
-                     "quant_group_size": r.quant_group_size, "quantize": r.quantize,
-                     "dims": r.dims, "reshape": list(r.reshape) if r.reshape else None}
-                    for r in resolved_rules
-                ],
+                "rules": [_rule_record(r) for r in resolved_rules],
             },
             "payloads": payload_records,
             "tensors": tensor_records,
@@ -576,8 +679,9 @@ def _validate_manifest(root: Path) -> tuple[dict[str, object], dict[str, TensorI
     if manifest.get("format") != FORMAT_NAME:
         raise ArchiveError("not a TensorForge archive (wrong format)")
     version = manifest.get("version")
-    if type(version) is not int or version != FORMAT_VERSION:
+    if type(version) is not int or version not in (LEGACY_FORMAT_VERSION, FORMAT_VERSION):
         raise ArchiveError(f"unsupported archive version: {version!r}")
+    allowed_representations = LEGACY_REPRESENTATIONS if version == LEGACY_FORMAT_VERSION else REPRESENTATIONS
     payloads = manifest.get("payloads")
     tensors = manifest.get("tensors")
     if not isinstance(payloads, list) or not isinstance(tensors, list):
@@ -612,7 +716,7 @@ def _validate_manifest(root: Path) -> tuple[dict[str, object], dict[str, TensorI
             raise ArchiveError(f"duplicate payload path: {rel}")
         seen_paths.add(canonical)
         expected_names.add(PurePosixPath(rel).name)
-        if entry.get("representation") not in REPRESENTATIONS:
+        if entry.get("representation") not in allowed_representations:
             raise ArchiveError(f"invalid payload representation: {rel}")
         size = _positive_int(entry.get("bytes"), "payload bytes")
         try:
@@ -657,7 +761,7 @@ def _validate_manifest(root: Path) -> tuple[dict[str, object], dict[str, TensorI
             raise ArchiveError(f"invalid dtype for {name}: {dtype_name!r}")
         dtype = _DTYPES[dtype_name]
         rep = entry.get("representation")
-        if rep not in REPRESENTATIONS:
+        if rep not in allowed_representations:
             raise ArchiveError(f"invalid representation for {name}: {rep!r}")
         pid = entry.get("payload")
         if not isinstance(pid, str) or pid not in payload_map:
@@ -670,7 +774,7 @@ def _validate_manifest(root: Path) -> tuple[dict[str, object], dict[str, TensorI
         view_shape = _shape(details["view_shape"], "view_shape") if "view_shape" in details else shape
         if math.prod(view_shape) != math.prod(shape):
             raise ArchiveError(f"view_shape element count mismatch for {name}")
-        if rep in ("packed_int4", "shared_basis"):
+        if rep != "raw":
             if not dtype.is_floating_point:
                 raise ArchiveError(f"compressed tensor {name} must have a floating dtype")
             if len(view_shape) not in (2, 3) or any(dim <= 0 for dim in view_shape):
@@ -679,7 +783,19 @@ def _validate_manifest(root: Path) -> tuple[dict[str, object], dict[str, TensorI
                 raise ArchiveError(f"compressed tensor {name} requires view_shape")
         if rep == "packed_int4":
             _positive_int(details.get("group_size"), "group_size")
-        elif rep == "shared_basis":
+        if rep in VECTOR_REPRESENTATIONS:
+            fields = {"view_shape", "block_size", "scale_group_size", "codebook_size", "stages"}
+            if rep == "quantized_correction":
+                fields |= {"rank", "group_size", "quantize", "quant_group_size", "actual_ranks", "order"}
+                if details.get("order") not in ("base-first", "factor-first"):
+                    raise ArchiveError(f"invalid quantized correction order for {name}")
+                if details.get("quantize") is not True:
+                    raise ArchiveError(f"quantized correction must use INT4 factors for {name}")
+            if set(details) != fields:
+                raise ArchiveError(f"invalid vector representation details for {name}")
+            _validate_vector_geometry(details["block_size"], details["scale_group_size"],
+                                      details["codebook_size"], details["stages"])
+        if rep in ("shared_basis", "quantized_correction"):
             for key in ("rank", "group_size", "quant_group_size"):
                 _positive_int(details.get(key), key)
             _bool(details.get("quantize"), "quantize")
@@ -775,26 +891,51 @@ class Archive:
         return packed
 
     @staticmethod
-    def _shared(path: Path, info: TensorInfo, device: torch.device | str) -> SharedBasis:
-        shared = SharedBasis.load(path, device=device)
+    def _check_shared(shared: SharedBasis, info: TensorInfo) -> None:
         view = tuple(info.details["view_shape"])
         expected = (1, *view) if len(view) == 2 else view
-        if (tuple(shared.shape) != expected
-                or shared.rank != info.details["rank"]
-                or shared.group_size != info.details["group_size"]
-                or shared.quantize != info.details["quantize"]
-                or shared.quant_group_size != info.details["quant_group_size"]
-                or tuple(shared.ranks) != tuple(info.details["actual_ranks"])):
-            raise ArchiveError(f"shared_basis payload does not match manifest for {info.name}")
-        return shared
+        if tuple(shared.shape) != expected or any(info.details[key] != value for key, value in _shared_details(shared).items()):
+            label = "shared_basis payload" if info.representation == "shared_basis" else "quantized_correction shared factor payload"
+            raise ArchiveError(f"{label} does not match manifest for {info.name}")
+
+    @staticmethod
+    def _check_vector(vector: VectorCodebook, info: TensorInfo) -> None:
+        view = tuple(info.details["view_shape"])
+        expected = (1, *view) if len(view) == 2 else view
+        if tuple(vector.shape) != expected or any(info.details[key] != value for key, value in _vector_details(vector).items()):
+            raise ArchiveError(f"{info.representation} vector payload does not match manifest for {info.name}")
+
+    def _expert_codec(self, path: Path, info: TensorInfo, device: torch.device | str) -> SharedBasis | VectorCodebook | QuantizedCorrection:
+        if info.representation == "shared_basis":
+            shared = SharedBasis.load(path, device=device)
+            self._check_shared(shared, info)
+            return shared
+        if info.representation == "vector_codebook":
+            try:
+                vector = VectorCodebook.load(path, device=device)
+            except ValueError as exc:
+                raise ArchiveError(f"invalid vector_codebook payload for {info.name}") from exc
+            self._check_vector(vector, info)
+            return vector
+        if info.representation == "quantized_correction":
+            try:
+                hybrid = QuantizedCorrection.load(path, device=device)
+            except ValueError as exc:
+                raise ArchiveError(f"invalid quantized_correction payload for {info.name}") from exc
+            self._check_vector(hybrid.base, info)
+            self._check_shared(hybrid.correction, info)
+            if hybrid.order != info.details["order"]:
+                raise ArchiveError(f"quantized_correction payload order does not match manifest for {info.name}")
+            return hybrid
+        raise ArchiveError(f"unexpected expert codec representation for {info.name}")
 
     def read_tensor(self, name: str, *, device: torch.device | str = "cpu") -> torch.Tensor:
         """Reconstruct logical tensor in its original shape and dtype.
 
-        Raw tensors are exact; ``packed_int4`` and ``shared_basis`` tensors are
-        floating-point approximations cast to the original floating dtype.
-        Reconstructing a 3D ``shared_basis`` bank materializes all experts;
-        use ``apply_linear`` for direct factorized execution instead.
+        Raw tensors are exact; encoded tensors are floating-point
+        approximations cast to the original floating dtype. Reconstructing
+        a 3D bank materializes all experts; use ``apply_linear`` for direct
+        selected-expert execution instead.
         """
         if name not in self._info:
             raise KeyError(f"unknown tensor: {name}")
@@ -806,13 +947,13 @@ class Archive:
             packed = self._packed(path, info, device)
             tensor = packed.dequantize(torch.float32).to(dtype=info.dtype)
         else:
-            shared = self._shared(path, info, device)
+            codec = self._expert_codec(path, info, device)
             view = _shape(info.details["view_shape"], "view_shape")
             if len(view) == 2:
-                tensor = shared.expert_weight(0, dtype=info.dtype)
+                tensor = codec.expert_weight(0, dtype=info.dtype)
             else:
                 tensor = torch.stack(
-                    [shared.expert_weight(i, dtype=info.dtype) for i in range(view[0])]
+                    [codec.expert_weight(i, dtype=info.dtype) for i in range(view[0])]
                 )
         if tuple(tensor.shape) != info.shape:
             tensor = tensor.reshape(info.shape)
@@ -823,9 +964,10 @@ class Archive:
     ) -> torch.Tensor:
         """Direct projection ``x @ W.T`` for a 2D weight or one 3D expert.
 
-        ``shared_basis`` uses :meth:`SharedBasis.apply` on the stored factors
-        without materializing the full expert weight. The reference
-        ``packed_int4`` path dequantizes the bank before selecting a matrix.
+        Shared-basis, vector and hybrid codecs execute the selected expert
+        using their own ``apply``. The VQ reference may reconstruct one
+        selected weight temporarily. The packed INT4 path dequantizes the
+        bank before selecting a matrix.
         """
         if name not in self._info:
             raise KeyError(f"unknown tensor: {name}")
@@ -841,9 +983,9 @@ class Archive:
         if type(expert_idx) is not int or not 0 <= expert_idx < experts:
             raise IndexError("expert index outside the encoded bank")
         path = self._payload_path(name)
-        if info.representation == "shared_basis":
-            shared = self._shared(path, info, x.device)
-            return shared.apply(0 if len(view) == 2 else expert_idx, x)
+        if info.representation in ("shared_basis", *VECTOR_REPRESENTATIONS):
+            codec = self._expert_codec(path, info, x.device)
+            return codec.apply(expert_idx, x)
         if info.representation == "packed_int4":
             packed = self._packed(path, info, x.device)
             weight = packed.dequantize(x.dtype).reshape(view)
@@ -954,6 +1096,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                    help="pack_int4 fullmatch regex (repeatable)")
     p.add_argument("--rank128", action="append", default=[], metavar="REGEX",
                    help="rank-128 shared_basis fullmatch regex (repeatable)")
+    p.add_argument("--vector-codebook", action="append", default=[], metavar="REGEX",
+                   help="full-rank vector codebook fullmatch regex (repeatable)")
+    p.add_argument("--quantized-correction", action="append", default=[], metavar="REGEX",
+                   help="VQ plus shared factors fullmatch regex (repeatable)")
     p.add_argument("--rank", type=int, default=DEFAULT_RANK)
     p.add_argument("--group-size", type=int, default=DEFAULT_GROUP_SIZE,
                    help="experts per shared basis group")
@@ -961,9 +1107,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                    help="INT4 quantization group size")
     p.add_argument("--fp16-factors", action="store_true",
                    help="store shared_basis factors in FP16 instead of INT4")
+    p.add_argument("--block-size", type=int, default=DEFAULT_BLOCK_SIZE, help="vector codebook block width")
+    p.add_argument("--scale-group-size", type=int, default=DEFAULT_SCALE_GROUP_SIZE, help="vector scale group width")
+    p.add_argument("--codebook-size", type=int, default=DEFAULT_CODEBOOK_SIZE, help="uint8 codebook entries (1..256)")
+    p.add_argument("--stages", type=int, choices=(1, 2), default=DEFAULT_STAGES, help="vector quantization stages")
+    p.add_argument("--vq-seed", type=int, default=DEFAULT_VQ_SEED)
+    p.add_argument("--vq-sample-size", type=int, default=DEFAULT_VQ_SAMPLE_SIZE)
+    p.add_argument("--vq-iterations", type=int, default=DEFAULT_VQ_ITERATIONS)
+    p.add_argument("--vq-chunk-size", type=int, default=DEFAULT_VQ_CHUNK_SIZE)
+    p.add_argument("--correction-order", choices=("base-first", "factor-first"), default=DEFAULT_VQ_ORDER)
     p.add_argument("--dims3", action="append", default=[], metavar="REGEX",
-                   help="explicit 3D expert-stack [E,out,in] shared_basis regex")
-    p.add_argument("--reshape", action="append", default=[], metavar="REGEX=E,OUT,IN")
+                   help="explicit 3D [E,out,in] for the same selected regex; alone selects shared_basis")
+    p.add_argument("--reshape", action="append", default=[], metavar="REGEX=DIMS",
+                   help="explicit 2D [out,in] or 3D [E,out,in] view with unchanged element count")
     p.add_argument("--no-sha256", action="store_true")
 
     i = sub.add_parser("inspect", help="print the manifest summary")
@@ -976,13 +1132,25 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     if args.command == "pack":
+        explicit = set(args.dims3)
+        vector_options = dict(block_size=args.block_size, scale_group_size=args.scale_group_size,
+                              codebook_size=args.codebook_size, stages=args.stages, seed=args.vq_seed,
+                              sample_size=args.vq_sample_size, iterations=args.vq_iterations, chunk_size=args.vq_chunk_size)
+        selected = set(args.rank128) | set(args.vector_codebook) | set(args.quantized_correction)
         rules = [int4(pattern) for pattern in args.int4]
-        rules += [rank128(pattern) for pattern in args.rank128]
-        rules += [rank128(pattern, dims=3) for pattern in args.dims3]
+        rules += [rank128(pattern, dims=3 if pattern in explicit else None) for pattern in args.rank128]
+        rules += [vector_codebook(pattern, dims=3 if pattern in explicit else None, **vector_options)
+                  for pattern in args.vector_codebook]
+        rules += [quantized_correction(pattern, dims=3 if pattern in explicit else None,
+                                       order=args.correction_order, **vector_options)
+                  for pattern in args.quantized_correction]
+        rules += [rank128(pattern, dims=3) for pattern in args.dims3 if pattern not in selected]
         reshape: dict[str, tuple[int, ...]] = {}
         for item in args.reshape:
-            pattern, _, dims = item.partition("=")
+            pattern, separator, dims = item.partition("=")
             try:
+                if not separator or not pattern:
+                    raise ValueError("requires REGEX=OUT,IN or REGEX=E,OUT,IN")
                 reshape[pattern] = tuple(int(v) for v in dims.split(","))
             except ValueError as exc:
                 raise ArchiveError(f"invalid reshape {item!r}") from exc

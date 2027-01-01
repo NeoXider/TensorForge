@@ -21,8 +21,10 @@ from tensorforge.archive import (
     inspect_archive,
     open_archive,
     pack,
+    quantized_correction,
     rank128,
     unpack,
+    vector_codebook,
 )
 
 torch.set_num_threads(min(2, torch.get_num_threads()))
@@ -81,7 +83,7 @@ def test_default_raw_preserves_exact_dtypes_shapes_and_tied_names(tmp_path, smal
     assert all(t["representation"] == "raw" for t in manifest["tensors"])
 
     with open_archive(out) as arc:
-        assert arc.version == archive.FORMAT_VERSION
+        assert arc.version == archive.LEGACY_FORMAT_VERSION == 1
         assert set(arc.names()) == set(load_file(str(small_source)).keys())
         src = load_file(str(small_source))
         for name, expected in src.items():
@@ -321,7 +323,7 @@ def test_manifest_path_and_metadata_validation(tmp_path, small_source):
         shutil.copytree(out, dest)
         return _edit_manifest(dest, mutate)
 
-    bad_version = copy("v2", lambda m: m.update(version=2))
+    bad_version = copy("unsupported_version", lambda m: m.update(version=3))
     with pytest.raises(ArchiveError, match="version"):
         open_archive(bad_version)
 
@@ -484,6 +486,205 @@ def test_cli_pack_inspect_unpack_and_memory_limit(tmp_path, small_source):
         unpack(out, tmp_path / "too_big.safetensors", max_unpack_bytes=10)
     with pytest.raises(ArchiveError, match="new .safetensors"):
         unpack(out, restored)
+
+
+def _vector_rule(mode, pattern, *, dims=None):
+    options = dict(block_size=3, scale_group_size=5, codebook_size=8, stages=2,
+                   seed=11, sample_size=64, iterations=2, chunk_size=16, dims=dims)
+    if mode == "vector_codebook":
+        return vector_codebook(pattern, **options)
+    return quantized_correction(pattern, rank=2, group_size=2, quant_group_size=3, order=mode, **options)
+
+
+@pytest.mark.parametrize("mode", ["vector_codebook", "base-first", "factor-first"])
+def test_v2_codecs_preserve_layout_dtype_and_selected_projection(tmp_path, mode):
+    generator = torch.Generator().manual_seed(7)
+    weights = {
+        "dense": torch.randn(4, 7, generator=generator).half(),
+        "bank": torch.randn(3, 4, 7, generator=generator).bfloat16(),
+        "renamed": torch.randn(2, 3, 4, 5, generator=generator),
+        "unacknowledged": torch.randn(3, 4, 7, generator=generator),
+        "integer": torch.arange(20).reshape(4, 5),
+        "bias": torch.arange(4).float(),
+    }
+    source = _write_source(tmp_path / "source.safetensors", weights)
+    out = tmp_path / "v2"
+    manifest = pack(source, out, rules=[_vector_rule(mode, "dense|unacknowledged|integer|bias"),
+                                       _vector_rule(mode, "bank|renamed", dims=3)],
+                    reshape={"renamed": (6, 4, 5)})
+    rep = "vector_codebook" if mode == "vector_codebook" else "quantized_correction"
+    codec_type = archive.VectorCodebook if mode == "vector_codebook" else archive.QuantizedCorrection
+    entries = {item["name"]: item for item in manifest["tensors"]}
+    payloads = {item["id"]: item for item in manifest["payloads"]}
+    assert manifest["version"] == archive.FORMAT_VERSION == 2
+    assert manifest["payload_bytes"] == sum((out / item["path"]).stat().st_size for item in payloads.values())
+    assert manifest["serialized_bytes"] == manifest["payload_bytes"] + (out / archive.MANIFEST_NAME).stat().st_size
+    assert entries["unacknowledged"]["details"]["raw_reason"] == "requires_explicit_dims3"
+    assert entries["integer"]["details"]["raw_reason"] == "nonfloating"
+    assert entries["bias"]["details"]["raw_reason"] == "unsupported_dims"
+    assert inspect_archive(out)["version"] == 2
+    with open_archive(out) as arc:
+        for name in ("unacknowledged", "integer", "bias"):
+            assert arc.tensor_info(name).representation == "raw"
+            torch.testing.assert_close(arc.read_tensor(name), weights[name], rtol=0, atol=0)
+        for name in ("dense", "bank", "renamed"):
+            entry = entries[name]
+            assert entry["representation"] == rep
+            details = entry["details"]
+            assert details["block_size"] == 3 and details["scale_group_size"] == 5
+            assert details["codebook_size"] == 8 and details["stages"] == 2
+            view = tuple(details["view_shape"])
+            decoded = arc.read_tensor(name)
+            stored = codec_type.load(out / payloads[entry["payload"]]["path"])
+            assert decoded.shape == weights[name].shape and decoded.dtype == weights[name].dtype
+            if rep == "quantized_correction":
+                assert details["order"] == mode and details["rank"] == 2 and details["quantize"] is True
+                assert tuple(details["actual_ranks"]) == stored.correction.ranks
+            count = 1 if len(view) == 2 else view[0]
+            reconstructed = torch.stack([stored.expert_weight(idx, decoded.dtype) for idx in range(count)])
+            torch.testing.assert_close(decoded, reconstructed.reshape(decoded.shape), rtol=0, atol=0)
+            for idx in range(count):
+                x = torch.randn(2, 3, view[-1], generator=generator)
+                direct = arc.apply_linear(name, x, expert_idx=idx)
+                torch.testing.assert_close(direct, stored.apply(idx, x), rtol=0, atol=0)
+                torch.testing.assert_close(direct, F.linear(x, stored.expert_weight(idx)), rtol=2e-5, atol=2e-6)
+            with pytest.raises(IndexError):
+                arc.apply_linear(name, torch.ones(view[-1]), expert_idx=count)
+    restored_path = tmp_path / "unpacked.safetensors"
+    unpack(out, restored_path)
+    reconstructed = load_file(str(restored_path))
+    with open_archive(out) as arc:
+        assert set(reconstructed) == set(weights)
+        for name in weights:
+            torch.testing.assert_close(reconstructed[name], arc.read_tensor(name), rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("mode", ["vector_codebook", "base-first"])
+def test_new_codecs_lazy_selected_apply_and_version_guard(tmp_path, small_source, monkeypatch, mode):
+    out = tmp_path / "new"
+    pack(small_source, out, rules=[_vector_rule(mode, "experts", dims=3)])
+    codec_type = archive.VectorCodebook if mode == "vector_codebook" else archive.QuantizedCorrection
+    calls = {"loads": 0, "experts": []}
+    real_load = codec_type.load
+    real_apply = codec_type.apply
+
+    def counted_load(*args, **kwargs):
+        calls["loads"] += 1
+        return real_load(*args, **kwargs)
+
+    def counted_apply(self, idx, x):
+        calls["experts"].append(idx)
+        return real_apply(self, idx, x)
+
+    monkeypatch.setattr(codec_type, "load", counted_load)
+    monkeypatch.setattr(codec_type, "apply", counted_apply)
+    monkeypatch.setattr(codec_type, "expert_weight", lambda *_: pytest.fail("must use selected-expert apply"))
+    with open_archive(out) as arc:
+        assert calls == {"loads": 0, "experts": []}
+        arc.apply_linear("experts", torch.ones(16), expert_idx=2)
+        assert calls == {"loads": 1, "experts": [2]}
+    wrong_version = tmp_path / "wrong_version"
+    shutil.copytree(out, wrong_version)
+    _edit_manifest(wrong_version, lambda m: m.update(version=1))
+    with pytest.raises(ArchiveError, match="representation"):
+        open_archive(wrong_version)
+
+
+@pytest.mark.parametrize("mode", ["vector_codebook", "factor-first"])
+def test_v2_manifest_geometry_and_payload_metadata_checks(tmp_path, small_source, mode):
+    out = tmp_path / "new"
+    pack(small_source, out, rules=[_vector_rule(mode, "w2")])
+
+    def change(root, **values):
+        return _edit_manifest(root, lambda m: next(t for t in m["tensors"] if t["name"] == "w2")["details"].update(**values))
+
+    invalid = change(shutil.copytree(out, tmp_path / "invalid"), codebook_size=257)
+    with pytest.raises(ArchiveError, match="codebook"):
+        open_archive(invalid)
+    unknown = change(shutil.copytree(out, tmp_path / "unknown"), extra=True)
+    with pytest.raises(ArchiveError, match="details"):
+        open_archive(unknown)
+    mislabeled = change(shutil.copytree(out, tmp_path / "mislabeled"), codebook_size=9)
+    with open_archive(mislabeled) as arc:
+        with pytest.raises(ArchiveError, match="payload does not match manifest"):
+            arc.read_tensor("w2")
+        with pytest.raises(ArchiveError, match="payload does not match manifest"):
+            arc.apply_linear("w2", torch.ones(16))
+    if mode != "vector_codebook":
+        wrong_order = change(shutil.copytree(out, tmp_path / "wrong_order"), order="base-first")
+        with open_archive(wrong_order) as arc:
+            with pytest.raises(ArchiveError, match="order does not match manifest"):
+                arc.read_tensor("w2")
+
+
+def test_v2_cli_rules_dims3_and_legacy_options(tmp_path, small_source, capsys):
+    out = tmp_path / "v2_cli"
+    assert archive.main([
+        "pack", str(small_source), str(out), "--vector-codebook", "w2", "--quantized-correction", "experts",
+        "--dims3", "experts", "--rank", "2", "--group-size", "2", "--quant-group-size", "3",
+        "--block-size", "3", "--scale-group-size", "5", "--codebook-size", "8", "--stages", "1",
+        "--vq-seed", "11", "--vq-sample-size", "32", "--vq-iterations", "2", "--vq-chunk-size", "16",
+        "--correction-order", "factor-first", "--fp16-factors",
+    ]) == 0
+    assert json.loads(capsys.readouterr().out)["serialized_bytes"] == inspect_archive(out)["serialized_bytes"]
+    with open_archive(out) as arc:
+        assert arc.version == 2
+        assert arc.tensor_info("w2").representation == "vector_codebook"
+        bank = arc.tensor_info("experts")
+        assert bank.representation == "quantized_correction"
+        assert bank.details["order"] == "factor-first" and bank.details["quantize"] is True
+        assert bank.details["rank"] == 2
+    # Version 2 also records a new rule that falls back to raw; old-rule-only
+    # archives remain v1 and do not acquire VQ-specific options.
+    fallback = pack(small_source, tmp_path / "new_fallback", rules=[vector_codebook("experts")])
+    assert fallback["version"] == 2
+    assert next(t for t in fallback["tensors"] if t["name"] == "experts")["representation"] == "raw"
+    legacy = pack(small_source, tmp_path / "legacy", rules=[int4("w2"), rank128("experts", dims=3)])
+    assert legacy["version"] == 1 and "block_size" not in legacy["options"]["rules"][0]
+    with open_archive(tmp_path / "legacy") as arc:
+        assert arc.tensor_info("experts").representation == "shared_basis"
+
+
+def test_v2_rule_validation_and_explicit_reshape_guards():
+    with pytest.raises(ArchiveError, match="codebook"):
+        vector_codebook("w2", codebook_size=257)
+    with pytest.raises(ArchiveError, match="stages"):
+        vector_codebook("w2", stages=3)
+    with pytest.raises(ArchiveError, match="dims"):
+        vector_codebook("w2", dims=3.0)
+    with pytest.raises(ArchiveError, match="order"):
+        quantized_correction("w2", order="unknown")
+    with pytest.raises(ArchiveError, match="INT4 factors"):
+        archive.Rule("w2", "quantized_correction", quantize=False)
+    with pytest.raises(ArchiveError, match="3D"):
+        vector_codebook("w2", reshape=(16, 8))
+
+
+def test_legacy_global_reshape_accepts_2d_and_raw_falls_back_unsupported_rank(tmp_path):
+    weights = {
+        "dense": torch.randn(2, 3, 4, generator=torch.Generator().manual_seed(7)),
+        "fallback": torch.randn(4, 6, generator=torch.Generator().manual_seed(8)),
+    }
+    source = _write_source(tmp_path / "source.safetensors", weights)
+    out = tmp_path / "legacy"
+    manifest = pack(source, out, rules=[rank128("dense|fallback", quantize=False)],
+                    reshape={"dense": (6, 4), "fallback": (2, 2, 2, 3)})
+    assert manifest["version"] == 1
+    with open_archive(out) as arc:
+        dense = arc.tensor_info("dense")
+        assert dense.representation == "shared_basis" and dense.details["view_shape"] == [6, 4]
+        decoded = arc.read_tensor("dense")
+        assert decoded.shape == weights["dense"].shape and decoded.dtype == weights["dense"].dtype
+        x = torch.randn(2, 4)
+        torch.testing.assert_close(arc.apply_linear("dense", x), F.linear(x, decoded.reshape(6, 4)),
+                                   rtol=2e-5, atol=2e-6)
+        fallback = arc.tensor_info("fallback")
+        assert fallback.representation == "raw" and fallback.details["raw_reason"] == "unsupported_dims"
+        torch.testing.assert_close(arc.read_tensor("fallback"), weights["fallback"], rtol=0, atol=0)
+    invalid_cli = tmp_path / "invalid_cli"
+    with pytest.raises(ArchiveError, match="invalid reshape"):
+        archive.main(["pack", str(source), str(invalid_cli), "--rank128", "dense", "--reshape", "dense"])
+    assert not invalid_cli.exists()
 
 
 def _make_link(link: Path, target: Path) -> None:
