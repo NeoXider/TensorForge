@@ -97,6 +97,8 @@ The [pinned Nano header-based sizing model](docs/research.md#verified-official-c
 
 The published 53.38 GB Nano text-only GGUF uses 28 routed banks. Retaining its existing nonexpert remainder and applying VQ16 + rank128 to those banks gives an illustrative text payload of 18.96 GB. [Text-only sizing](docs/research.md#text-only-gguf-budget).
 
+TensorForge can now retrieve and validate exact MXFP4 byte ranges for selected experts from the pinned official Nano safetensors. Layer 5, experts 0–15, was fetched offline-cache validated at 53,477,376 packed bytes. The local weights are ignored by Git; the [source receipt](results/nano_mxfp4_source_receipt.json) contains only geometry, model revision and hashes. A streamed randomized grouped basis fitter also avoids constructing a full input-width covariance for truncated-rank fits.
+
 ### Native CPU lookup pilot
 
 For a real TinyMoE down-projection bank, VQ4 uses 0.67 MB versus 1.25 MB for INT4. Both native kernels used one CPU thread. Batch-1 VQ lookup took 0.152 ms per expert versus 0.290 ms for direct packed INT4 (1.92×); at batch 8 the speedup reached 2.97×. The VQ projection matched the decoded weights within 9.0e-7 absolute output error. These timings characterize the portable matrix kernels. [Native and PyTorch projection results](results/benchmark_native_int4_lookup_cpu.json) · [Build instructions](docs/native-lookup.md).

@@ -391,6 +391,25 @@ def _group_basis(weights: torch.Tensor, rank: int) -> torch.Tensor:
     return vectors[:, -rank:].flip(-1).T.contiguous()
 
 
+def _encode_group_basis(members: torch.Tensor, basis: torch.Tensor, quantize: bool,
+                        quant_group_size: int) -> BasisGroup:
+    """Store a selected basis and refit against its actual encoded values."""
+    stored_basis = _store_matrix(basis, quantize, quant_group_size)
+    # The pseudoinverse is computed once per group in FP32.
+    encoded_basis = _matrix_dtype(stored_basis, torch.float32)
+    gram = encoded_basis @ encoded_basis.T
+    chol, info = torch.linalg.cholesky_ex(gram)
+    if info.item() == 0:
+        inverse = torch.cholesky_solve(encoded_basis, chol).T.contiguous()
+    else:
+        inverse = torch.linalg.pinv(encoded_basis)
+    coefficients = tuple(
+        _store_matrix(member.float() @ inverse, quantize, quant_group_size)
+        for member in members
+    )
+    return BasisGroup(stored_basis, coefficients)
+
+
 @torch.no_grad()
 def factorize_group(
     weights: torch.Tensor,
@@ -423,19 +442,5 @@ def factorize_group(
         members = weights[start : start + group_size].detach()
         actual_rank = min(rank, inp, members.shape[0] * out)
         basis = _group_basis(members, actual_rank)
-        stored_basis = _store_matrix(basis, quantize, quant_group_size)
-        # Refit against the actual encoded basis rather than the ideal one.
-        # The pseudoinverse is computed once per group in FP32.
-        encoded_basis = _matrix_dtype(stored_basis, torch.float32)
-        gram = encoded_basis @ encoded_basis.T
-        chol, info = torch.linalg.cholesky_ex(gram)
-        if info.item() == 0:
-            inverse = torch.cholesky_solve(encoded_basis, chol).T.contiguous()
-        else:
-            inverse = torch.linalg.pinv(encoded_basis)
-        coefficients = tuple(
-            _store_matrix(member.float() @ inverse, quantize, quant_group_size)
-            for member in members
-        )
-        groups.append(BasisGroup(stored_basis, coefficients))
+        groups.append(_encode_group_basis(members, basis, quantize, quant_group_size))
     return SharedBasis(shape, rank, group_size, quantize, quant_group_size, tuple(groups))
