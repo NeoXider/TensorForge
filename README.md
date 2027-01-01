@@ -43,6 +43,11 @@ See the [real benchmark report](results/benchmark_real.json) for exact bytes and
 
 On the same TinyMoE holdout and payload budget, calibration on 32 disjoint texts reduced rank-128 PPL from 12103.9 to 3246.6. Rank 256 reached PPL 1949.4 at 24.02 MB expert weights (INT4: 1870.6 at 37.60 MB). It still had KL 0.536 and teacher top-1 agreement 40.6% versus INT4 KL 0.029 and agreement 81.4%. Rank 192 was unstable (activation PPL 21030.1). Shared bases have not yet demonstrated acceptable fidelity across ranks. [Raw CPU results](results/benchmark_activation_cpu.json). On a separate 12-text exploratory validation set, rank 128 with QR and ridge 0.01 reached PPL 2027.2 (FP32 1955.9) at the same payload. Teacher agreement was 42.8% and KL 0.741, far behind INT4 (80.6%, 0.029). [Conditioning sweep](results/benchmark_activation_conditioning_cpu.json).
 
+## Experiment tools
+
+- [Private two-bit residual corrections](docs/residual-method.md) preserve expert identities and are available for the next matched-budget ablation.
+- [CUDA setup and Granite MoE benchmark](docs/cuda-setup.md) cover the pinned 1.3B checkpoint, adapter and repeatable GPU commands.
+
 ## Roadmap
 
 | Milestone | Evidence required |
