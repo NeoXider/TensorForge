@@ -1,0 +1,4311 @@
+{
+  "schema": 1,
+  "scope": "exploratory train-only model-sensitivity adaptive orientation allocation",
+  "completed": true,
+  "model": {
+    "id": "FlameF0X/TinyMoE-100m-2x8-retrained",
+    "revision": "0c1d097c964b949bc0092fa8e99c88c325421167"
+  },
+  "dataset": {
+    "id": "Salesforce/wikitext",
+    "revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+    "config": "wikitext-2-raw-v1",
+    "artifacts": {
+      "train": "e83889baabc497075506f91975be5fac0d45c5290b6b20582c8cd1e853d0c9f7",
+      "validation": "204929b7ff9d6184953f867dedb860e40aa69c078fc1e54b3baaa8fb28511c4c"
+    }
+  },
+  "data": {
+    "calibration": {
+      "split": "train",
+      "windows": 64,
+      "row_partition_bounds": [
+        [
+          0,
+          4589
+        ],
+        [
+          4589,
+          9179
+        ],
+        [
+          9179,
+          13769
+        ],
+        [
+          13769,
+          18359
+        ],
+        [
+          18359,
+          22948
+        ],
+        [
+          22948,
+          27538
+        ],
+        [
+          27538,
+          32128
+        ],
+        [
+          32128,
+          36718
+        ]
+      ],
+      "input_tokens": 8192,
+      "prediction_targets": 0,
+      "window_token_ids_sha256": "075dac9055ce512985457239615b9559f1a4881c26f2e785145785a3544bef7a"
+    },
+    "sensitivity_probes": {
+      "split": "train",
+      "window_indices": [
+        [
+          0,
+          2048
+        ],
+        [
+          1,
+          2048
+        ],
+        [
+          2,
+          2048
+        ],
+        [
+          3,
+          2048
+        ],
+        [
+          4,
+          2048
+        ],
+        [
+          5,
+          2048
+        ],
+        [
+          6,
+          2048
+        ],
+        [
+          7,
+          2048
+        ]
+      ],
+      "input_tokens": 256,
+      "window_ids_sha256": "9fb21087160041967426d324665a608763b1ce2b3ce3e5603d783aba1b34234b",
+      "prediction_targets": 248
+    },
+    "evaluation": {
+      "split": "validation",
+      "window_indices": [
+        [
+          0,
+          2569
+        ],
+        [
+          0,
+          2697
+        ],
+        [
+          1,
+          2569
+        ],
+        [
+          1,
+          2697
+        ],
+        [
+          2,
+          2569
+        ],
+        [
+          2,
+          2697
+        ],
+        [
+          3,
+          2569
+        ],
+        [
+          3,
+          2697
+        ]
+      ],
+      "input_tokens": 1032,
+      "window_ids_sha256": "33ecddc5ceb19d0e5dd1c7c2773bb83f19b4233e94b0548de469c9d00772aa19",
+      "prediction_targets": 1024,
+      "row_partition_bounds": [
+        [
+          0,
+          940
+        ],
+        [
+          940,
+          1880
+        ],
+        [
+          1880,
+          2820
+        ],
+        [
+          2820,
+          3760
+        ]
+      ]
+    },
+    "position_definition": "partition index and token offset within its own row stream"
+  },
+  "settings": {
+    "candidate_modes": {
+      "oriented_vq16_vq16": {
+        "kind": "oriented_hybrid",
+        "scale_group_size": 64,
+        "codebook_size": 256,
+        "seed": 0,
+        "sample_size": 4096,
+        "iterations": 6,
+        "chunk_size": 4096,
+        "stages": 1,
+        "input_block_padding_counted": true,
+        "rank": 128,
+        "group_size": 4,
+        "quant_group_size": 64,
+        "ridge": 0.01,
+        "calibration": "official train only, after packing nonexperts",
+        "order": "base-first",
+        "nonexpert_policy": "fixed_packed_int4",
+        "gate_up_block_size": 16,
+        "down_block_size": 16,
+        "gate_up_index_bits_per_weight": 0.5,
+        "down_index_bits_per_weight": 0.5,
+        "gate_up_correction_orientation": "output",
+        "down_correction_orientation": "input",
+        "gate_up_output_sketch": {
+          "oversample": 32,
+          "power_iterations": 1,
+          "row_chunk": 128
+        },
+        "down_orthonormalize": true,
+        "gate_up_calibration_objective": "normalized per-expert input covariance plus ridge in output subspace"
+      },
+      "oriented_vq8_vq16": {
+        "kind": "oriented_hybrid",
+        "scale_group_size": 64,
+        "codebook_size": 256,
+        "seed": 0,
+        "sample_size": 4096,
+        "iterations": 6,
+        "chunk_size": 4096,
+        "stages": 1,
+        "input_block_padding_counted": true,
+        "rank": 128,
+        "group_size": 4,
+        "quant_group_size": 64,
+        "ridge": 0.01,
+        "calibration": "official train only, after packing nonexperts",
+        "order": "base-first",
+        "nonexpert_policy": "fixed_packed_int4",
+        "gate_up_block_size": 8,
+        "down_block_size": 16,
+        "gate_up_index_bits_per_weight": 1.0,
+        "down_index_bits_per_weight": 0.5,
+        "gate_up_correction_orientation": "output",
+        "down_correction_orientation": "input",
+        "gate_up_output_sketch": {
+          "oversample": 32,
+          "power_iterations": 1,
+          "row_chunk": 128
+        },
+        "down_orthonormalize": true,
+        "gate_up_calibration_objective": "normalized per-expert input covariance plus ridge in output subspace"
+      },
+      "oriented_vq16_vq8": {
+        "kind": "oriented_hybrid",
+        "scale_group_size": 64,
+        "codebook_size": 256,
+        "seed": 0,
+        "sample_size": 4096,
+        "iterations": 6,
+        "chunk_size": 4096,
+        "stages": 1,
+        "input_block_padding_counted": true,
+        "rank": 128,
+        "group_size": 4,
+        "quant_group_size": 64,
+        "ridge": 0.01,
+        "calibration": "official train only, after packing nonexperts",
+        "order": "base-first",
+        "nonexpert_policy": "fixed_packed_int4",
+        "gate_up_block_size": 16,
+        "down_block_size": 8,
+        "gate_up_index_bits_per_weight": 0.5,
+        "down_index_bits_per_weight": 1.0,
+        "gate_up_correction_orientation": "output",
+        "down_correction_orientation": "input",
+        "gate_up_output_sketch": {
+          "oversample": 32,
+          "power_iterations": 1,
+          "row_chunk": 128
+        },
+        "down_orthonormalize": true,
+        "gate_up_calibration_objective": "normalized per-expert input covariance plus ridge in output subspace"
+      },
+      "oriented_vq8_vq8": {
+        "kind": "oriented_hybrid",
+        "scale_group_size": 64,
+        "codebook_size": 256,
+        "seed": 0,
+        "sample_size": 4096,
+        "iterations": 6,
+        "chunk_size": 4096,
+        "stages": 1,
+        "input_block_padding_counted": true,
+        "rank": 128,
+        "group_size": 4,
+        "quant_group_size": 64,
+        "ridge": 0.01,
+        "calibration": "official train only, after packing nonexperts",
+        "order": "base-first",
+        "nonexpert_policy": "fixed_packed_int4",
+        "gate_up_block_size": 8,
+        "down_block_size": 8,
+        "gate_up_index_bits_per_weight": 1.0,
+        "down_index_bits_per_weight": 1.0,
+        "gate_up_correction_orientation": "output",
+        "down_correction_orientation": "input",
+        "gate_up_output_sketch": {
+          "oversample": 32,
+          "power_iterations": 1,
+          "row_chunk": 128
+        },
+        "down_orthonormalize": true,
+        "gate_up_calibration_objective": "normalized per-expert input covariance plus ridge in output subspace"
+      }
+    },
+    "uniform_mode": "oriented_vq8_vq16",
+    "pair_swap_trials": 8,
+    "d8_unit_budget_policy": "at most uniform mix's D8 projection count",
+    "threads": 2,
+    "warmup": 1,
+    "repeats": 3,
+    "calibration_cap": 768,
+    "reservoir_seed": 1701,
+    "timing_prompt_tokens": 32,
+    "sensitivity_teacher": "packed nonexperts and original FP32 experts; one modified layer per score",
+    "streamed": true,
+    "streamed_start_free_bytes": 3758096384,
+    "streamed_phase_free_bytes": 2147483648,
+    "calibration_layers_resident": 1,
+    "validation_teacher_storage": {
+      "streamed": true,
+      "storage_format": "temporary per-window FP32 safetensors",
+      "target_count": 8,
+      "logical_target_bytes": 132096000,
+      "cached_file_bytes": 132096704,
+      "ordered_target_content_sha256": "a4a573397d492fc2768df01cd95f7baaeba62c8840d36e8a7cba535b69f0ee4a",
+      "ordered_cached_file_sha256": "3def12cee702f8b73e330b42274cd116ffaf8cd964418a541f82b286bd415b7c",
+      "verify_each_read": "file SHA256/size, exact tensor SHA256, shape, FP32 dtype and finiteness",
+      "scope": "original FP32 validation teacher",
+      "capture_seconds": 1.455273399973521,
+      "validation_quality_reads_cache": true,
+      "measured_inference_timing_reads_cache": false
+    }
+  },
+  "environment": {
+    "device": "cpu",
+    "dtype": "float32",
+    "torch": "2.14.1+cpu",
+    "free_ram_at_start_bytes": 7218585600
+  },
+  "original_nonexperts": {
+    "raw_weight_bytes": 116153856,
+    "raw_weight_bytes_by_dtype": {
+      "torch.float32": 116153856
+    },
+    "packed_weight_bytes": 0,
+    "weight_storage_bytes": 116153856,
+    "additional_model_buffer_bytes": 192,
+    "unique_encoded_weight_tables": 0,
+    "weight_note": "actual unique backing tensor storage; tied tables and aliased buffers counted once",
+    "serialized_weight_files_bytes": 116161856,
+    "content_sha256": "155eff4a638b623512e8322a28c8995d76a99a64e42131cfc78d15328d7f077a"
+  },
+  "raw_experts": {
+    "expert_payload_bytes_independent": 283115520,
+    "expert_payload_bytes_codec": 283115520,
+    "expert_serialized_bytes": 283117120,
+    "expert_serialization_method": "raw safetensors banks",
+    "expert_effective_bpw": 32.0,
+    "original_elements": 70778880
+  },
+  "original_full_model_payload_bytes": 399269376,
+  "original_full_model_weight_files_bytes": 399278976,
+  "fit_layouts": [
+    {
+      "layer": 0,
+      "projection_fits": [
+        {
+          "projection": "gate_up",
+          "orientation": "output",
+          "shape": [
+            8,
+            1536,
+            384
+          ],
+          "block_size": 16,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            }
+          ],
+          "expert_payload_bytes": 868352,
+          "vq_payload_bytes": 450560,
+          "correction_payload_bytes": 417792,
+          "fit_seconds": 1.0752336999867111
+        },
+        {
+          "projection": "gate_up",
+          "orientation": "output",
+          "shape": [
+            8,
+            1536,
+            384
+          ],
+          "block_size": 8,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            }
+          ],
+          "expert_payload_bytes": 1159168,
+          "vq_payload_bytes": 741376,
+          "correction_payload_bytes": 417792,
+          "fit_seconds": 1.3677973999874666
+        },
+        {
+          "projection": "down",
+          "orientation": "input",
+          "shape": [
+            8,
+            384,
+            768
+          ],
+          "block_size": 16,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            }
+          ],
+          "expert_payload_bytes": 542720,
+          "vq_payload_bytes": 229376,
+          "correction_payload_bytes": 313344,
+          "fit_seconds": 0.4669190999993589
+        },
+        {
+          "projection": "down",
+          "orientation": "input",
+          "shape": [
+            8,
+            384,
+            768
+          ],
+          "block_size": 8,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            }
+          ],
+          "expert_payload_bytes": 686080,
+          "vq_payload_bytes": 372736,
+          "correction_payload_bytes": 313344,
+          "fit_seconds": 0.616449500026647
+        }
+      ]
+    },
+    {
+      "layer": 1,
+      "projection_fits": [
+        {
+          "projection": "gate_up",
+          "orientation": "output",
+          "shape": [
+            8,
+            1536,
+            384
+          ],
+          "block_size": 16,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            }
+          ],
+          "expert_payload_bytes": 868352,
+          "vq_payload_bytes": 450560,
+          "correction_payload_bytes": 417792,
+          "fit_seconds": 1.1568483999872115
+        },
+        {
+          "projection": "gate_up",
+          "orientation": "output",
+          "shape": [
+            8,
+            1536,
+            384
+          ],
+          "block_size": 8,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            }
+          ],
+          "expert_payload_bytes": 1159168,
+          "vq_payload_bytes": 741376,
+          "correction_payload_bytes": 417792,
+          "fit_seconds": 1.5452680000162218
+        },
+        {
+          "projection": "down",
+          "orientation": "input",
+          "shape": [
+            8,
+            384,
+            768
+          ],
+          "block_size": 16,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            }
+          ],
+          "expert_payload_bytes": 542720,
+          "vq_payload_bytes": 229376,
+          "correction_payload_bytes": 313344,
+          "fit_seconds": 0.49750789999961853
+        },
+        {
+          "projection": "down",
+          "orientation": "input",
+          "shape": [
+            8,
+            384,
+            768
+          ],
+          "block_size": 8,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            }
+          ],
+          "expert_payload_bytes": 686080,
+          "vq_payload_bytes": 372736,
+          "correction_payload_bytes": 313344,
+          "fit_seconds": 0.5808057000103872
+        }
+      ]
+    },
+    {
+      "layer": 2,
+      "projection_fits": [
+        {
+          "projection": "gate_up",
+          "orientation": "output",
+          "shape": [
+            8,
+            1536,
+            384
+          ],
+          "block_size": 16,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            }
+          ],
+          "expert_payload_bytes": 868352,
+          "vq_payload_bytes": 450560,
+          "correction_payload_bytes": 417792,
+          "fit_seconds": 1.2029003000061493
+        },
+        {
+          "projection": "gate_up",
+          "orientation": "output",
+          "shape": [
+            8,
+            1536,
+            384
+          ],
+          "block_size": 8,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            }
+          ],
+          "expert_payload_bytes": 1159168,
+          "vq_payload_bytes": 741376,
+          "correction_payload_bytes": 417792,
+          "fit_seconds": 1.4679618000227492
+        },
+        {
+          "projection": "down",
+          "orientation": "input",
+          "shape": [
+            8,
+            384,
+            768
+          ],
+          "block_size": 16,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            }
+          ],
+          "expert_payload_bytes": 542720,
+          "vq_payload_bytes": 229376,
+          "correction_payload_bytes": 313344,
+          "fit_seconds": 0.8223324000136927
+        },
+        {
+          "projection": "down",
+          "orientation": "input",
+          "shape": [
+            8,
+            384,
+            768
+          ],
+          "block_size": 8,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            }
+          ],
+          "expert_payload_bytes": 686080,
+          "vq_payload_bytes": 372736,
+          "correction_payload_bytes": 313344,
+          "fit_seconds": 0.7159186000062618
+        }
+      ]
+    },
+    {
+      "layer": 3,
+      "projection_fits": [
+        {
+          "projection": "gate_up",
+          "orientation": "output",
+          "shape": [
+            8,
+            1536,
+            384
+          ],
+          "block_size": 16,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            }
+          ],
+          "expert_payload_bytes": 868352,
+          "vq_payload_bytes": 450560,
+          "correction_payload_bytes": 417792,
+          "fit_seconds": 1.0913312000047881
+        },
+        {
+          "projection": "gate_up",
+          "orientation": "output",
+          "shape": [
+            8,
+            1536,
+            384
+          ],
+          "block_size": 8,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            }
+          ],
+          "expert_payload_bytes": 1159168,
+          "vq_payload_bytes": 741376,
+          "correction_payload_bytes": 417792,
+          "fit_seconds": 1.2499604999902658
+        },
+        {
+          "projection": "down",
+          "orientation": "input",
+          "shape": [
+            8,
+            384,
+            768
+          ],
+          "block_size": 16,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            }
+          ],
+          "expert_payload_bytes": 542720,
+          "vq_payload_bytes": 229376,
+          "correction_payload_bytes": 313344,
+          "fit_seconds": 0.45198579999851063
+        },
+        {
+          "projection": "down",
+          "orientation": "input",
+          "shape": [
+            8,
+            384,
+            768
+          ],
+          "block_size": 8,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            }
+          ],
+          "expert_payload_bytes": 686080,
+          "vq_payload_bytes": 372736,
+          "correction_payload_bytes": 313344,
+          "fit_seconds": 0.6133990999951493
+        }
+      ]
+    },
+    {
+      "layer": 4,
+      "projection_fits": [
+        {
+          "projection": "gate_up",
+          "orientation": "output",
+          "shape": [
+            8,
+            1536,
+            384
+          ],
+          "block_size": 16,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            }
+          ],
+          "expert_payload_bytes": 868352,
+          "vq_payload_bytes": 450560,
+          "correction_payload_bytes": 417792,
+          "fit_seconds": 1.0701997999858577
+        },
+        {
+          "projection": "gate_up",
+          "orientation": "output",
+          "shape": [
+            8,
+            1536,
+            384
+          ],
+          "block_size": 8,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            }
+          ],
+          "expert_payload_bytes": 1159168,
+          "vq_payload_bytes": 741376,
+          "correction_payload_bytes": 417792,
+          "fit_seconds": 1.3637751000060234
+        },
+        {
+          "projection": "down",
+          "orientation": "input",
+          "shape": [
+            8,
+            384,
+            768
+          ],
+          "block_size": 16,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            }
+          ],
+          "expert_payload_bytes": 542720,
+          "vq_payload_bytes": 229376,
+          "correction_payload_bytes": 313344,
+          "fit_seconds": 0.46324889999232255
+        },
+        {
+          "projection": "down",
+          "orientation": "input",
+          "shape": [
+            8,
+            384,
+            768
+          ],
+          "block_size": 8,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            }
+          ],
+          "expert_payload_bytes": 686080,
+          "vq_payload_bytes": 372736,
+          "correction_payload_bytes": 313344,
+          "fit_seconds": 0.6128506000095513
+        }
+      ]
+    },
+    {
+      "layer": 5,
+      "projection_fits": [
+        {
+          "projection": "gate_up",
+          "orientation": "output",
+          "shape": [
+            8,
+            1536,
+            384
+          ],
+          "block_size": 16,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            }
+          ],
+          "expert_payload_bytes": 868352,
+          "vq_payload_bytes": 450560,
+          "correction_payload_bytes": 417792,
+          "fit_seconds": 1.4146578999934718
+        },
+        {
+          "projection": "gate_up",
+          "orientation": "output",
+          "shape": [
+            8,
+            1536,
+            384
+          ],
+          "block_size": 8,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            }
+          ],
+          "expert_payload_bytes": 1159168,
+          "vq_payload_bytes": 741376,
+          "correction_payload_bytes": 417792,
+          "fit_seconds": 1.6282254999969155
+        },
+        {
+          "projection": "down",
+          "orientation": "input",
+          "shape": [
+            8,
+            384,
+            768
+          ],
+          "block_size": 16,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            }
+          ],
+          "expert_payload_bytes": 542720,
+          "vq_payload_bytes": 229376,
+          "correction_payload_bytes": 313344,
+          "fit_seconds": 0.4757892999914475
+        },
+        {
+          "projection": "down",
+          "orientation": "input",
+          "shape": [
+            8,
+            384,
+            768
+          ],
+          "block_size": 8,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            }
+          ],
+          "expert_payload_bytes": 686080,
+          "vq_payload_bytes": 372736,
+          "correction_payload_bytes": 313344,
+          "fit_seconds": 0.6584949999814853
+        }
+      ]
+    },
+    {
+      "layer": 6,
+      "projection_fits": [
+        {
+          "projection": "gate_up",
+          "orientation": "output",
+          "shape": [
+            8,
+            1536,
+            384
+          ],
+          "block_size": 16,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            }
+          ],
+          "expert_payload_bytes": 868352,
+          "vq_payload_bytes": 450560,
+          "correction_payload_bytes": 417792,
+          "fit_seconds": 1.0296888000157196
+        },
+        {
+          "projection": "gate_up",
+          "orientation": "output",
+          "shape": [
+            8,
+            1536,
+            384
+          ],
+          "block_size": 8,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            }
+          ],
+          "expert_payload_bytes": 1159168,
+          "vq_payload_bytes": 741376,
+          "correction_payload_bytes": 417792,
+          "fit_seconds": 1.4544461999903433
+        },
+        {
+          "projection": "down",
+          "orientation": "input",
+          "shape": [
+            8,
+            384,
+            768
+          ],
+          "block_size": 16,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            }
+          ],
+          "expert_payload_bytes": 542720,
+          "vq_payload_bytes": 229376,
+          "correction_payload_bytes": 313344,
+          "fit_seconds": 0.4970202000113204
+        },
+        {
+          "projection": "down",
+          "orientation": "input",
+          "shape": [
+            8,
+            384,
+            768
+          ],
+          "block_size": 8,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            }
+          ],
+          "expert_payload_bytes": 686080,
+          "vq_payload_bytes": 372736,
+          "correction_payload_bytes": 313344,
+          "fit_seconds": 0.5938532000000123
+        }
+      ]
+    },
+    {
+      "layer": 7,
+      "projection_fits": [
+        {
+          "projection": "gate_up",
+          "orientation": "output",
+          "shape": [
+            8,
+            1536,
+            384
+          ],
+          "block_size": 16,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            }
+          ],
+          "expert_payload_bytes": 868352,
+          "vq_payload_bytes": 450560,
+          "correction_payload_bytes": 417792,
+          "fit_seconds": 1.0772619000053965
+        },
+        {
+          "projection": "gate_up",
+          "orientation": "output",
+          "shape": [
+            8,
+            1536,
+            384
+          ],
+          "block_size": 8,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            }
+          ],
+          "expert_payload_bytes": 1159168,
+          "vq_payload_bytes": 741376,
+          "correction_payload_bytes": 417792,
+          "fit_seconds": 1.3402936999918893
+        },
+        {
+          "projection": "down",
+          "orientation": "input",
+          "shape": [
+            8,
+            384,
+            768
+          ],
+          "block_size": 16,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            }
+          ],
+          "expert_payload_bytes": 542720,
+          "vq_payload_bytes": 229376,
+          "correction_payload_bytes": 313344,
+          "fit_seconds": 0.49432830000296235
+        },
+        {
+          "projection": "down",
+          "orientation": "input",
+          "shape": [
+            8,
+            384,
+            768
+          ],
+          "block_size": 8,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            }
+          ],
+          "expert_payload_bytes": 686080,
+          "vq_payload_bytes": 372736,
+          "correction_payload_bytes": 313344,
+          "fit_seconds": 0.6064114999899175
+        }
+      ]
+    },
+    {
+      "layer": 8,
+      "projection_fits": [
+        {
+          "projection": "gate_up",
+          "orientation": "output",
+          "shape": [
+            8,
+            1536,
+            384
+          ],
+          "block_size": 16,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            }
+          ],
+          "expert_payload_bytes": 868352,
+          "vq_payload_bytes": 450560,
+          "correction_payload_bytes": 417792,
+          "fit_seconds": 1.5195722999924328
+        },
+        {
+          "projection": "gate_up",
+          "orientation": "output",
+          "shape": [
+            8,
+            1536,
+            384
+          ],
+          "block_size": 8,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            }
+          ],
+          "expert_payload_bytes": 1159168,
+          "vq_payload_bytes": 741376,
+          "correction_payload_bytes": 417792,
+          "fit_seconds": 2.100254600023618
+        },
+        {
+          "projection": "down",
+          "orientation": "input",
+          "shape": [
+            8,
+            384,
+            768
+          ],
+          "block_size": 16,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            }
+          ],
+          "expert_payload_bytes": 542720,
+          "vq_payload_bytes": 229376,
+          "correction_payload_bytes": 313344,
+          "fit_seconds": 0.7506037999992259
+        },
+        {
+          "projection": "down",
+          "orientation": "input",
+          "shape": [
+            8,
+            384,
+            768
+          ],
+          "block_size": 8,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            }
+          ],
+          "expert_payload_bytes": 686080,
+          "vq_payload_bytes": 372736,
+          "correction_payload_bytes": 313344,
+          "fit_seconds": 0.7775055000092834
+        }
+      ]
+    },
+    {
+      "layer": 9,
+      "projection_fits": [
+        {
+          "projection": "gate_up",
+          "orientation": "output",
+          "shape": [
+            8,
+            1536,
+            384
+          ],
+          "block_size": 16,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            }
+          ],
+          "expert_payload_bytes": 868352,
+          "vq_payload_bytes": 450560,
+          "correction_payload_bytes": 417792,
+          "fit_seconds": 1.5405717000248842
+        },
+        {
+          "projection": "gate_up",
+          "orientation": "output",
+          "shape": [
+            8,
+            1536,
+            384
+          ],
+          "block_size": 8,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                1536,
+                128
+              ],
+              "coefficient_shape": [
+                128,
+                384
+              ]
+            }
+          ],
+          "expert_payload_bytes": 1159168,
+          "vq_payload_bytes": 741376,
+          "correction_payload_bytes": 417792,
+          "fit_seconds": 1.7703014000144321
+        },
+        {
+          "projection": "down",
+          "orientation": "input",
+          "shape": [
+            8,
+            384,
+            768
+          ],
+          "block_size": 16,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            }
+          ],
+          "expert_payload_bytes": 542720,
+          "vq_payload_bytes": 229376,
+          "correction_payload_bytes": 313344,
+          "fit_seconds": 0.5389871000079438
+        },
+        {
+          "projection": "down",
+          "orientation": "input",
+          "shape": [
+            8,
+            384,
+            768
+          ],
+          "block_size": 8,
+          "expert_ids": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "ranks": [
+            128,
+            128
+          ],
+          "groups": [
+            {
+              "expert_ids": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            },
+            {
+              "expert_ids": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "rank": 128,
+              "basis_shape": [
+                128,
+                768
+              ],
+              "coefficient_shape": [
+                384,
+                128
+              ]
+            }
+          ],
+          "expert_payload_bytes": 686080,
+          "vq_payload_bytes": 372736,
+          "correction_payload_bytes": 313344,
+          "fit_seconds": 0.6862518000125419
+        }
+      ]
+    }
+  ],
+  "layer_sensitivity": [
+    {
+      "layer": 0,
+      "candidates": [
+        {
+          "mode": "oriented_vq16_vq16",
+          "expert_payload_bytes": 1411072,
+          "train_probe_kl": 0.38910719379782677,
+          "d8_projection_units": 0,
+          "probe_seconds": 1.2401873999915551
+        },
+        {
+          "mode": "oriented_vq8_vq16",
+          "expert_payload_bytes": 1701888,
+          "train_probe_kl": 0.23519176058471203,
+          "d8_projection_units": 1,
+          "probe_seconds": 1.2500699000083841
+        },
+        {
+          "mode": "oriented_vq16_vq8",
+          "expert_payload_bytes": 1554432,
+          "train_probe_kl": 0.33566622249782085,
+          "d8_projection_units": 1,
+          "probe_seconds": 1.1359412999881897
+        },
+        {
+          "mode": "oriented_vq8_vq8",
+          "expert_payload_bytes": 1845248,
+          "train_probe_kl": 0.18627420533448458,
+          "d8_projection_units": 2,
+          "probe_seconds": 1.4159137999813538
+        }
+      ]
+    },
+    {
+      "layer": 1,
+      "candidates": [
+        {
+          "mode": "oriented_vq16_vq16",
+          "expert_payload_bytes": 1411072,
+          "train_probe_kl": 0.05572761571966112,
+          "d8_projection_units": 0,
+          "probe_seconds": 1.3677287000173237
+        },
+        {
+          "mode": "oriented_vq8_vq16",
+          "expert_payload_bytes": 1701888,
+          "train_probe_kl": 0.045261299004778266,
+          "d8_projection_units": 1,
+          "probe_seconds": 1.323104000010062
+        },
+        {
+          "mode": "oriented_vq16_vq8",
+          "expert_payload_bytes": 1554432,
+          "train_probe_kl": 0.04668089956976473,
+          "d8_projection_units": 1,
+          "probe_seconds": 1.4937171000055969
+        },
+        {
+          "mode": "oriented_vq8_vq8",
+          "expert_payload_bytes": 1845248,
+          "train_probe_kl": 0.029377856757491827,
+          "d8_projection_units": 2,
+          "probe_seconds": 1.4752173999731895
+        }
+      ]
+    },
+    {
+      "layer": 2,
+      "candidates": [
+        {
+          "mode": "oriented_vq16_vq16",
+          "expert_payload_bytes": 1411072,
+          "train_probe_kl": 0.047900274163112044,
+          "d8_projection_units": 0,
+          "probe_seconds": 1.4726412000018172
+        },
+        {
+          "mode": "oriented_vq8_vq16",
+          "expert_payload_bytes": 1701888,
+          "train_probe_kl": 0.03655520221218467,
+          "d8_projection_units": 1,
+          "probe_seconds": 1.512519700016128
+        },
+        {
+          "mode": "oriented_vq16_vq8",
+          "expert_payload_bytes": 1554432,
+          "train_probe_kl": 0.04167900304310024,
+          "d8_projection_units": 1,
+          "probe_seconds": 1.4264364000118803
+        },
+        {
+          "mode": "oriented_vq8_vq8",
+          "expert_payload_bytes": 1845248,
+          "train_probe_kl": 0.03149847500026226,
+          "d8_projection_units": 2,
+          "probe_seconds": 1.550365499977488
+        }
+      ]
+    },
+    {
+      "layer": 3,
+      "candidates": [
+        {
+          "mode": "oriented_vq16_vq16",
+          "expert_payload_bytes": 1411072,
+          "train_probe_kl": 0.042438825126737356,
+          "d8_projection_units": 0,
+          "probe_seconds": 1.186353400000371
+        },
+        {
+          "mode": "oriented_vq8_vq16",
+          "expert_payload_bytes": 1701888,
+          "train_probe_kl": 0.03402376058511436,
+          "d8_projection_units": 1,
+          "probe_seconds": 1.2541263999883085
+        },
+        {
+          "mode": "oriented_vq16_vq8",
+          "expert_payload_bytes": 1554432,
+          "train_probe_kl": 0.03986211773008108,
+          "d8_projection_units": 1,
+          "probe_seconds": 1.2390730000042822
+        },
+        {
+          "mode": "oriented_vq8_vq8",
+          "expert_payload_bytes": 1845248,
+          "train_probe_kl": 0.02707534027285874,
+          "d8_projection_units": 2,
+          "probe_seconds": 1.111768700007815
+        }
+      ]
+    },
+    {
+      "layer": 4,
+      "candidates": [
+        {
+          "mode": "oriented_vq16_vq16",
+          "expert_payload_bytes": 1411072,
+          "train_probe_kl": 0.03149179369211197,
+          "d8_projection_units": 0,
+          "probe_seconds": 1.2454331000044476
+        },
+        {
+          "mode": "oriented_vq8_vq16",
+          "expert_payload_bytes": 1701888,
+          "train_probe_kl": 0.023206064710393548,
+          "d8_projection_units": 1,
+          "probe_seconds": 1.2113382999959867
+        },
+        {
+          "mode": "oriented_vq16_vq8",
+          "expert_payload_bytes": 1554432,
+          "train_probe_kl": 0.029599833535030484,
+          "d8_projection_units": 1,
+          "probe_seconds": 1.214745999983279
+        },
+        {
+          "mode": "oriented_vq8_vq8",
+          "expert_payload_bytes": 1845248,
+          "train_probe_kl": 0.019412551075220108,
+          "d8_projection_units": 2,
+          "probe_seconds": 1.1374892999883741
+        }
+      ]
+    },
+    {
+      "layer": 5,
+      "candidates": [
+        {
+          "mode": "oriented_vq16_vq16",
+          "expert_payload_bytes": 1411072,
+          "train_probe_kl": 0.031024765456095338,
+          "d8_projection_units": 0,
+          "probe_seconds": 1.146940300008282
+        },
+        {
+          "mode": "oriented_vq8_vq16",
+          "expert_payload_bytes": 1701888,
+          "train_probe_kl": 0.027233994333073497,
+          "d8_projection_units": 1,
+          "probe_seconds": 1.1712151000101585
+        },
+        {
+          "mode": "oriented_vq16_vq8",
+          "expert_payload_bytes": 1554432,
+          "train_probe_kl": 0.029363197972998023,
+          "d8_projection_units": 1,
+          "probe_seconds": 1.1122074000013527
+        },
+        {
+          "mode": "oriented_vq8_vq8",
+          "expert_payload_bytes": 1845248,
+          "train_probe_kl": 0.019766808953136206,
+          "d8_projection_units": 2,
+          "probe_seconds": 1.1701795000117272
+        }
+      ]
+    },
+    {
+      "layer": 6,
+      "candidates": [
+        {
+          "mode": "oriented_vq16_vq16",
+          "expert_payload_bytes": 1411072,
+          "train_probe_kl": 0.03224916383624077,
+          "d8_projection_units": 0,
+          "probe_seconds": 1.1087051999929827
+        },
+        {
+          "mode": "oriented_vq8_vq16",
+          "expert_payload_bytes": 1701888,
+          "train_probe_kl": 0.022730075055733323,
+          "d8_projection_units": 1,
+          "probe_seconds": 1.236388999997871
+        },
+        {
+          "mode": "oriented_vq16_vq8",
+          "expert_payload_bytes": 1554432,
+          "train_probe_kl": 0.027826662175357342,
+          "d8_projection_units": 1,
+          "probe_seconds": 1.3066048999899067
+        },
+        {
+          "mode": "oriented_vq8_vq8",
+          "expert_payload_bytes": 1845248,
+          "train_probe_kl": 0.018135910853743553,
+          "d8_projection_units": 2,
+          "probe_seconds": 1.306985800008988
+        }
+      ]
+    },
+    {
+      "layer": 7,
+      "candidates": [
+        {
+          "mode": "oriented_vq16_vq16",
+          "expert_payload_bytes": 1411072,
+          "train_probe_kl": 0.03170649101957679,
+          "d8_projection_units": 0,
+          "probe_seconds": 1.2987770999898203
+        },
+        {
+          "mode": "oriented_vq8_vq16",
+          "expert_payload_bytes": 1701888,
+          "train_probe_kl": 0.024455481907352805,
+          "d8_projection_units": 1,
+          "probe_seconds": 1.245932099991478
+        },
+        {
+          "mode": "oriented_vq16_vq8",
+          "expert_payload_bytes": 1554432,
+          "train_probe_kl": 0.027394703356549144,
+          "d8_projection_units": 1,
+          "probe_seconds": 1.2708558000158519
+        },
+        {
+          "mode": "oriented_vq8_vq8",
+          "expert_payload_bytes": 1845248,
+          "train_probe_kl": 0.019742368487641215,
+          "d8_projection_units": 2,
+          "probe_seconds": 1.2959854000073392
+        }
+      ]
+    },
+    {
+      "layer": 8,
+      "candidates": [
+        {
+          "mode": "oriented_vq16_vq16",
+          "expert_payload_bytes": 1411072,
+          "train_probe_kl": 0.029286840930581093,
+          "d8_projection_units": 0,
+          "probe_seconds": 1.4987533999956213
+        },
+        {
+          "mode": "oriented_vq8_vq16",
+          "expert_payload_bytes": 1701888,
+          "train_probe_kl": 0.023077174671925604,
+          "d8_projection_units": 1,
+          "probe_seconds": 1.6179411000048276
+        },
+        {
+          "mode": "oriented_vq16_vq8",
+          "expert_payload_bytes": 1554432,
+          "train_probe_kl": 0.024830878828652203,
+          "d8_projection_units": 1,
+          "probe_seconds": 1.324480900017079
+        },
+        {
+          "mode": "oriented_vq8_vq8",
+          "expert_payload_bytes": 1845248,
+          "train_probe_kl": 0.017408232903108,
+          "d8_projection_units": 2,
+          "probe_seconds": 1.549168199999258
+        }
+      ]
+    },
+    {
+      "layer": 9,
+      "candidates": [
+        {
+          "mode": "oriented_vq16_vq16",
+          "expert_payload_bytes": 1411072,
+          "train_probe_kl": 0.026927430764771998,
+          "d8_projection_units": 0,
+          "probe_seconds": 1.5265551999909803
+        },
+        {
+          "mode": "oriented_vq8_vq16",
+          "expert_payload_bytes": 1701888,
+          "train_probe_kl": 0.018883869284763932,
+          "d8_projection_units": 1,
+          "probe_seconds": 1.505330900021363
+        },
+        {
+          "mode": "oriented_vq16_vq8",
+          "expert_payload_bytes": 1554432,
+          "train_probe_kl": 0.024924863129854202,
+          "d8_projection_units": 1,
+          "probe_seconds": 1.4401729000092018
+        },
+        {
+          "mode": "oriented_vq8_vq8",
+          "expert_payload_bytes": 1845248,
+          "train_probe_kl": 0.015553484205156565,
+          "d8_projection_units": 2,
+          "probe_seconds": 1.2551962999859825
+        }
+      ]
+    }
+  ],
+  "configs": {
+    "fp32": {
+      "expert_payload_bytes_independent": 283115520,
+      "expert_payload_bytes_codec": 283115520,
+      "expert_serialized_bytes": 283117120,
+      "expert_serialization_method": "raw safetensors banks",
+      "expert_effective_bpw": 32.0,
+      "nonexpert_payload_bytes": 116153856,
+      "nonexpert_serialized_weight_files_bytes": 116161856,
+      "nonexpert_content_sha256": "155eff4a638b623512e8322a28c8995d76a99a64e42131cfc78d15328d7f077a",
+      "full_model_payload_bytes": 399269376,
+      "full_model_weight_files_bytes": 399278976,
+      "compression_ratio_vs_fp32_full_model": 1.0,
+      "expert_fit_seconds": 0.0,
+      "max_sampled_combined_rss_bytes": 1200631808,
+      "quality_vs_fp32_teacher": {
+        "nll": 5.288309037685394,
+        "kl_teacher_mean": 0.0,
+        "top1_teacher_agreement": 1.0,
+        "n_tokens": 1024,
+        "perplexity": 198.0083175588867
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.056630599981872365,
+          "times_s": [
+            0.05689960002200678,
+            0.056630599981872365,
+            0.04955559998052195
+          ],
+          "tokens": 32,
+          "tokens_per_s": 565.0655301240548
+        },
+        "decode_4steps": {
+          "median_s": 0.08613029998377897,
+          "times_s": [
+            0.08613029998377897,
+            0.13731329998699948,
+            0.08196440001484007
+          ],
+          "tokens_per_s": 46.44126400062841,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      }
+    },
+    "identity_custom": {
+      "expert_payload_bytes_independent": 283115520,
+      "expert_payload_bytes_codec": 283115520,
+      "expert_serialized_bytes": 283117120,
+      "expert_serialization_method": "raw safetensors banks",
+      "expert_effective_bpw": 32.0,
+      "nonexpert_payload_bytes": 116153856,
+      "nonexpert_serialized_weight_files_bytes": 116161856,
+      "nonexpert_content_sha256": "155eff4a638b623512e8322a28c8995d76a99a64e42131cfc78d15328d7f077a",
+      "full_model_payload_bytes": 399269376,
+      "full_model_weight_files_bytes": 399278976,
+      "compression_ratio_vs_fp32_full_model": 1.0,
+      "expert_fit_seconds": 0.0007052999862935394,
+      "max_sampled_combined_rss_bytes": 1163894784,
+      "quality_vs_fp32_teacher": {
+        "nll": 5.2883089780807495,
+        "top1_teacher_agreement": 1.0,
+        "kl_teacher_mean": 3.077610055690627e-09,
+        "n_tokens": 1024,
+        "perplexity": 198.0083057566716,
+        "max_abs_logit_difference": 7.62939453125e-06
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.0513358999742195,
+          "times_s": [
+            0.04996740000206046,
+            0.0513358999742195,
+            0.05167499999515712
+          ],
+          "tokens": 32,
+          "tokens_per_s": 623.3454564168576
+        },
+        "decode_4steps": {
+          "median_s": 0.06990250002127141,
+          "times_s": [
+            0.06990250002127141,
+            0.06624169999849983,
+            0.08181109998258762
+          ],
+          "tokens_per_s": 57.22255997686486,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      }
+    },
+    "nonexpert_int4_experts_fp32": {
+      "expert_payload_bytes_independent": 283115520,
+      "expert_payload_bytes_codec": 283115520,
+      "expert_serialized_bytes": 283117120,
+      "expert_serialization_method": "raw safetensors banks",
+      "expert_effective_bpw": 32.0,
+      "nonexpert_payload_bytes": 15561216,
+      "nonexpert_serialized_weight_files_bytes": 15575120,
+      "nonexpert_content_sha256": "db13bd2fc0dd063758a6064e492f12ff728f0e28fe2b7ab7a8e23b13004617b1",
+      "full_model_payload_bytes": 298676736,
+      "full_model_weight_files_bytes": 298692240,
+      "compression_ratio_vs_fp32_full_model": 1.336794359504451,
+      "expert_fit_seconds": 0.0,
+      "max_sampled_combined_rss_bytes": 1290018816,
+      "quality_vs_fp32_teacher": {
+        "nll": 5.298768579959869,
+        "top1_teacher_agreement": 0.8681640625,
+        "kl_teacher_mean": 0.03170319017954171,
+        "n_tokens": 1024,
+        "perplexity": 200.0902630447833
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.10164899998926558,
+          "times_s": [
+            0.10006639998755418,
+            0.10660249998909421,
+            0.10164899998926558
+          ],
+          "tokens": 32,
+          "tokens_per_s": 314.80880287439413
+        },
+        "decode_4steps": {
+          "median_s": 0.24330420000478625,
+          "times_s": [
+            0.2542918999970425,
+            0.23872369999298826,
+            0.24330420000478625
+          ],
+          "tokens_per_s": 16.44032449880155,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      }
+    },
+    "full_int4": {
+      "expert_payload_bytes_independent": 37601280,
+      "expert_payload_bytes_codec": 37601280,
+      "expert_serialized_bytes": 37643520,
+      "expert_serialization_method": "core_save_safetensors",
+      "expert_effective_bpw": 4.25,
+      "nonexpert_payload_bytes": 15561216,
+      "nonexpert_serialized_weight_files_bytes": 15575120,
+      "nonexpert_content_sha256": "db13bd2fc0dd063758a6064e492f12ff728f0e28fe2b7ab7a8e23b13004617b1",
+      "full_model_payload_bytes": 53162496,
+      "full_model_weight_files_bytes": 53218640,
+      "compression_ratio_vs_fp32_full_model": 7.510357978677299,
+      "expert_fit_seconds": 0.40744729997823015,
+      "max_sampled_combined_rss_bytes": 1347334144,
+      "quality_vs_fp32_teacher": {
+        "nll": 5.308135807514191,
+        "top1_teacher_agreement": 0.8583984375,
+        "kl_teacher_mean": 0.04739944962784648,
+        "n_tokens": 1024,
+        "perplexity": 201.97335999963508
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.24394039998878725,
+          "times_s": [
+            0.3206971000181511,
+            0.24394039998878725,
+            0.22436910000396892
+          ],
+          "tokens": 32,
+          "tokens_per_s": 131.17958321569893
+        },
+        "decode_4steps": {
+          "median_s": 0.3467759999912232,
+          "times_s": [
+            0.34650660000625066,
+            0.3467759999912232,
+            0.36702050000894815
+          ],
+          "tokens_per_s": 11.5348236328386,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      }
+    },
+    "uniform_oriented_vq8_vq16": {
+      "expert_payload_bytes_independent": 17018880,
+      "expert_payload_bytes_codec": 17018880,
+      "expert_serialized_bytes": 17066800,
+      "expert_serialization_method": "core_save_safetensors",
+      "expert_effective_bpw": 1.9236111111111112,
+      "expert_base_payload_bytes": 9707520,
+      "expert_correction_payload_bytes": 7311360,
+      "nonexpert_payload_bytes": 15561216,
+      "nonexpert_serialized_weight_files_bytes": 15575120,
+      "nonexpert_content_sha256": "db13bd2fc0dd063758a6064e492f12ff728f0e28fe2b7ab7a8e23b13004617b1",
+      "full_model_payload_bytes": 32580096,
+      "full_model_weight_files_bytes": 32641920,
+      "compression_ratio_vs_fp32_full_model": 12.255009193343076,
+      "expert_fit_seconds": 20.74700700005633,
+      "max_sampled_combined_rss_bytes": 1383665664,
+      "quality_vs_fp32_teacher": {
+        "nll": 5.680269718170166,
+        "top1_teacher_agreement": 0.58984375,
+        "kl_teacher_mean": 0.5223440825939178,
+        "n_tokens": 1024,
+        "perplexity": 293.0284543634251
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.8234651999955531,
+          "times_s": [
+            0.8131628999835812,
+            0.8234651999955531,
+            0.832734800002072
+          ],
+          "tokens": 32,
+          "tokens_per_s": 38.860172840543605
+        },
+        "decode_4steps": {
+          "median_s": 0.9123277000035159,
+          "times_s": [
+            1.0280349999957252,
+            0.760157699987758,
+            0.9123277000035159
+          ],
+          "tokens_per_s": 4.384389512654921,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "code_indices_sha256": "1ce719c7f7eb450214a59f65729e850354f8f49e645dc1590a0acc13a2e31029",
+      "expert_payload_sha256": "664092af5a1caecb74035648769ef23d8fbac5cb40d3cc513fb73e09d75b7d3a",
+      "selected_d8_units": 10
+    },
+    "adaptive_additive": {
+      "expert_payload_bytes_independent": 16723968,
+      "expert_payload_bytes_codec": 16723968,
+      "expert_serialized_bytes": 16771904,
+      "expert_serialization_method": "core_save_safetensors",
+      "expert_effective_bpw": 1.8902777777777777,
+      "expert_base_payload_bytes": 9412608,
+      "expert_correction_payload_bytes": 7311360,
+      "nonexpert_payload_bytes": 15561216,
+      "nonexpert_serialized_weight_files_bytes": 15575120,
+      "nonexpert_content_sha256": "db13bd2fc0dd063758a6064e492f12ff728f0e28fe2b7ab7a8e23b13004617b1",
+      "full_model_payload_bytes": 32285184,
+      "full_model_weight_files_bytes": 32347024,
+      "compression_ratio_vs_fp32_full_model": 12.366953708549408,
+      "expert_fit_seconds": 20.185585300059756,
+      "max_sampled_combined_rss_bytes": 1307062272,
+      "quality_vs_fp32_teacher": {
+        "nll": 5.634924113750458,
+        "top1_teacher_agreement": 0.6103515625,
+        "kl_teacher_mean": 0.4704595282673836,
+        "n_tokens": 1024,
+        "perplexity": 280.0376654958854
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.7829748999793082,
+          "times_s": [
+            0.7606286999944132,
+            0.8155766999989282,
+            0.7829748999793082
+          ],
+          "tokens": 32,
+          "tokens_per_s": 40.86976479175216
+        },
+        "decode_4steps": {
+          "median_s": 1.046260600007372,
+          "times_s": [
+            0.9309081000101287,
+            1.1160251999972388,
+            1.046260600007372
+          ],
+          "tokens_per_s": 3.8231392828630035,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "code_indices_sha256": "d57a0d059ddecebdeda2596502f89389cd04096de5d000f7712a5b90a8d8c0eb",
+      "expert_payload_sha256": "512f22cef67602873f0a534379a4bf85d3794e88c7ae88b932f3df52b94d69aa",
+      "selected_d8_units": 10
+    },
+    "adaptive_oriented": {
+      "expert_payload_bytes_independent": 16576512,
+      "expert_payload_bytes_codec": 16576512,
+      "expert_serialized_bytes": 16624456,
+      "expert_serialization_method": "core_save_safetensors",
+      "expert_effective_bpw": 1.8736111111111111,
+      "expert_base_payload_bytes": 9265152,
+      "expert_correction_payload_bytes": 7311360,
+      "nonexpert_payload_bytes": 15561216,
+      "nonexpert_serialized_weight_files_bytes": 15575120,
+      "nonexpert_content_sha256": "db13bd2fc0dd063758a6064e492f12ff728f0e28fe2b7ab7a8e23b13004617b1",
+      "full_model_payload_bytes": 32137728,
+      "full_model_weight_files_bytes": 32199576,
+      "compression_ratio_vs_fp32_full_model": 12.423696410648569,
+      "expert_fit_seconds": 20.117268900066847,
+      "max_sampled_combined_rss_bytes": 1303674880,
+      "quality_vs_fp32_teacher": {
+        "nll": 5.628258943557739,
+        "top1_teacher_agreement": 0.607421875,
+        "kl_teacher_mean": 0.46308261156082153,
+        "n_tokens": 1024,
+        "perplexity": 278.17737326402374
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.8059742999903392,
+          "times_s": [
+            0.825867500010645,
+            0.8059742999903392,
+            0.7194907999946736
+          ],
+          "tokens": 32,
+          "tokens_per_s": 39.703499231158574
+        },
+        "decode_4steps": {
+          "median_s": 0.9024689999932889,
+          "times_s": [
+            1.0087781999900471,
+            0.9024689999932889,
+            0.795222399989143
+          ],
+          "tokens_per_s": 4.432285208721569,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "code_indices_sha256": "1ed5880e48896b61e0903e5ad2a2696962e7b88dd68e1a33fd26fe51948b6123",
+      "expert_payload_sha256": "3142389bf0d41ba5ed1a70bf6b24d56dd3942ec96a84c037a076c8581b0569f3",
+      "selected_d8_units": 10
+    }
+  },
+  "failures": [],
+  "limitations": [
+    "Model-level single-layer train KL is an additive allocation proxy; fixed joint pair-swap trials account for a subset of interactions.",
+    "Allocation uses the actual TinyMoE byte ceiling and the uniform D8 projection count cap; analogous Nano average-rate size is arithmetic only.",
+    "Calibration, sensitivity probes and selection use train-only data; fresh official validation (2569,2697) and no test access in this study.",
+    "All compressed variants share the same packed nonexpert objects/content; whole-model byte comparisons independently count storage.",
+    "Serialized totals sum separate measured weight files, with no executable archive manifest, optimizer or runtime buffers.",
+    "Streamed RSS samples include original experts, all candidate codecs, one calibration layer, cached validation targets loaded individually, resident train probe teacher and conversion scratch; transient peaks can be missed.",
+    "Eager CPU true cached decode excludes initial prefill; no downstream reasoning or specialized-kernel inference claim."
+  ],
+  "streamed_resource_samples": {
+    "samples": 363,
+    "min_sampled_free_ram_bytes": 5681557504,
+    "max_sampled_combined_rss_bytes": 1400176640
+  },
+  "nonexpert_policy": {
+    "packed_module_names": [
+      "lm_head",
+      "model.embed_tokens",
+      "model.layers.0.self_attn.k_proj",
+      "model.layers.0.self_attn.o_proj",
+      "model.layers.0.self_attn.q_proj",
+      "model.layers.0.self_attn.v_proj",
+      "model.layers.1.self_attn.k_proj",
+      "model.layers.1.self_attn.o_proj",
+      "model.layers.1.self_attn.q_proj",
+      "model.layers.1.self_attn.v_proj",
+      "model.layers.2.self_attn.k_proj",
+      "model.layers.2.self_attn.o_proj",
+      "model.layers.2.self_attn.q_proj",
+      "model.layers.2.self_attn.v_proj",
+      "model.layers.3.self_attn.k_proj",
+      "model.layers.3.self_attn.o_proj",
+      "model.layers.3.self_attn.q_proj",
+      "model.layers.3.self_attn.v_proj",
+      "model.layers.4.self_attn.k_proj",
+      "model.layers.4.self_attn.o_proj",
+      "model.layers.4.self_attn.q_proj",
+      "model.layers.4.self_attn.v_proj",
+      "model.layers.5.self_attn.k_proj",
+      "model.layers.5.self_attn.o_proj",
+      "model.layers.5.self_attn.q_proj",
+      "model.layers.5.self_attn.v_proj",
+      "model.layers.6.self_attn.k_proj",
+      "model.layers.6.self_attn.o_proj",
+      "model.layers.6.self_attn.q_proj",
+      "model.layers.6.self_attn.v_proj",
+      "model.layers.7.self_attn.k_proj",
+      "model.layers.7.self_attn.o_proj",
+      "model.layers.7.self_attn.q_proj",
+      "model.layers.7.self_attn.v_proj",
+      "model.layers.8.self_attn.k_proj",
+      "model.layers.8.self_attn.o_proj",
+      "model.layers.8.self_attn.q_proj",
+      "model.layers.8.self_attn.v_proj",
+      "model.layers.9.self_attn.k_proj",
+      "model.layers.9.self_attn.o_proj",
+      "model.layers.9.self_attn.q_proj",
+      "model.layers.9.self_attn.v_proj"
+    ],
+    "actual_tied_embedding_and_head": false,
+    "encoded_weight_tables": 42,
+    "min_linear_elements": 4096,
+    "quant_group_size": 64,
+    "head_chunk_rows": 32768,
+    "policy": "input/output matrix and eligible outside-MoE linears INT4; routers, norms and other tensors unchanged"
+  },
+  "nonexpert_pack_seconds": 0.24163890001364052,
+  "fixed_nonexperts": {
+    "raw_weight_bytes": 155136,
+    "raw_weight_bytes_by_dtype": {
+      "torch.float32": 155136
+    },
+    "packed_weight_bytes": 15406080,
+    "weight_storage_bytes": 15561216,
+    "additional_model_buffer_bytes": 192,
+    "unique_encoded_weight_tables": 42,
+    "weight_note": "actual unique backing tensor storage; tied tables and aliased buffers counted once",
+    "serialized_weight_files_bytes": 15575120,
+    "content_sha256": "db13bd2fc0dd063758a6064e492f12ff728f0e28fe2b7ab7a8e23b13004617b1"
+  },
+  "packed_teacher_self_probe_kl": 0.0,
+  "calibration_coverage": {
+    "sample_cap_per_expert": 768,
+    "experts": 80,
+    "covered_experts": 80,
+    "rare_lt8_samples": 2,
+    "clipped_experts": 71,
+    "routed_total": 163840,
+    "retained_total": 57310,
+    "samples_per_expert": {
+      "min": 5,
+      "median": 768.0,
+      "max": 768
+    },
+    "capture_payload_bytes": 264313720,
+    "layers": [
+      {
+        "routed_rows": [
+          4558,
+          160,
+          5,
+          858,
+          531,
+          2078,
+          5,
+          8189
+        ],
+        "retained_rows": [
+          768,
+          160,
+          5,
+          768,
+          531,
+          768,
+          5,
+          768
+        ],
+        "missing_experts": [],
+        "bytes": 17401076
+      },
+      {
+        "routed_rows": [
+          688,
+          1308,
+          7311,
+          1041,
+          1255,
+          2675,
+          971,
+          1135
+        ],
+        "retained_rows": [
+          688,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768
+        ],
+        "missing_experts": [],
+        "bytes": 27967168
+      },
+      {
+        "routed_rows": [
+          1602,
+          1617,
+          2485,
+          1503,
+          3843,
+          2491,
+          1822,
+          1021
+        ],
+        "retained_rows": [
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768
+        ],
+        "missing_experts": [],
+        "bytes": 28336128
+      },
+      {
+        "routed_rows": [
+          2102,
+          1673,
+          1544,
+          1501,
+          1136,
+          2166,
+          2992,
+          3270
+        ],
+        "retained_rows": [
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768
+        ],
+        "missing_experts": [],
+        "bytes": 28336128
+      },
+      {
+        "routed_rows": [
+          1644,
+          1081,
+          1326,
+          3035,
+          1893,
+          1278,
+          5145,
+          982
+        ],
+        "retained_rows": [
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768
+        ],
+        "missing_experts": [],
+        "bytes": 28336128
+      },
+      {
+        "routed_rows": [
+          1155,
+          1097,
+          2808,
+          4396,
+          1726,
+          1258,
+          1314,
+          2630
+        ],
+        "retained_rows": [
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768
+        ],
+        "missing_experts": [],
+        "bytes": 28336128
+      },
+      {
+        "routed_rows": [
+          4196,
+          919,
+          1091,
+          665,
+          3670,
+          3754,
+          1145,
+          944
+        ],
+        "retained_rows": [
+          768,
+          768,
+          768,
+          665,
+          768,
+          768,
+          768,
+          768
+        ],
+        "missing_experts": [],
+        "bytes": 27861092
+      },
+      {
+        "routed_rows": [
+          1896,
+          4164,
+          791,
+          1437,
+          3670,
+          1118,
+          1530,
+          1778
+        ],
+        "retained_rows": [
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768
+        ],
+        "missing_experts": [],
+        "bytes": 28336128
+      },
+      {
+        "routed_rows": [
+          2848,
+          2112,
+          292,
+          4992,
+          1445,
+          813,
+          2665,
+          1217
+        ],
+        "retained_rows": [
+          768,
+          768,
+          292,
+          768,
+          768,
+          768,
+          768,
+          768
+        ],
+        "missing_experts": [],
+        "bytes": 26140816
+      },
+      {
+        "routed_rows": [
+          1354,
+          7596,
+          1621,
+          390,
+          1363,
+          1137,
+          2877,
+          46
+        ],
+        "retained_rows": [
+          768,
+          768,
+          768,
+          390,
+          768,
+          768,
+          768,
+          46
+        ],
+        "missing_experts": [],
+        "bytes": 23262928
+      }
+    ],
+    "total_sequential_capture_payload_bytes": 264313720,
+    "max_resident_capture_payload_bytes": 28336128,
+    "max_calibration_layers_resident": 1,
+    "capture_passes": 10,
+    "capture_seconds": 64.18202670000028,
+    "forward_scope": "packed nonexpert backbone, one original layer capture per pass, no output head",
+    "layer_seed_policy": "1701 + 1009 * global layer index",
+    "nonexpert_content_sha256": "db13bd2fc0dd063758a6064e492f12ff728f0e28fe2b7ab7a8e23b13004617b1"
+  },
+  "allocation_progress": {
+    "fit_seconds": 39.38721350010019,
+    "sensitivity_seconds": 52.652547100005904
+  },
+  "unconstrained_additive_allocation": {
+    "layer_modes": [
+      "oriented_vq8_vq8",
+      "oriented_vq8_vq8",
+      "oriented_vq8_vq8",
+      "oriented_vq8_vq8",
+      "oriented_vq8_vq8",
+      "oriented_vq16_vq16",
+      "oriented_vq8_vq8",
+      "oriented_vq16_vq8",
+      "oriented_vq16_vq8",
+      "oriented_vq16_vq16"
+    ],
+    "expert_payload_bytes": 17002496,
+    "additive_train_score": 0.42195211770012975,
+    "d8_projection_units": 14,
+    "diagnostic_only": true,
+    "nano_arithmetic_estimate": {
+      "scope": "hypothetical average Tiny layer-mode allocation applied across Nano routed groups; no Nano quality measurement",
+      "d8_projection_units": 14,
+      "average_paired_group_payload_bytes": 16080076.8,
+      "estimated_text_weight_bytes": 19874570093,
+      "exact_text_byte_numerator": 99372850464,
+      "exact_text_byte_denominator": 5,
+      "estimated_decimal_gb": 19.8745700928,
+      "uniform_estimated_text_weight_bytes": 18748609184,
+      "within_uniform_nano_size_estimate": false
+    }
+  },
+  "additive_allocation": {
+    "layer_modes": [
+      "oriented_vq8_vq8",
+      "oriented_vq8_vq8",
+      "oriented_vq8_vq16",
+      "oriented_vq8_vq16",
+      "oriented_vq8_vq16",
+      "oriented_vq16_vq16",
+      "oriented_vq8_vq16",
+      "oriented_vq8_vq16",
+      "oriented_vq16_vq16",
+      "oriented_vq8_vq16"
+    ],
+    "expert_payload_bytes": 16723968,
+    "additive_train_score": 0.43581812223419547,
+    "d8_projection_units": 10,
+    "frontier_sizes": [
+      4,
+      8,
+      12,
+      18,
+      24,
+      26,
+      30,
+      34,
+      35,
+      36
+    ],
+    "expert_budget_bytes": 17018880,
+    "d8_unit_budget": 10,
+    "nano_arithmetic_estimate": {
+      "scope": "hypothetical average Tiny layer-mode allocation applied across Nano routed groups; no Nano quality measurement",
+      "d8_projection_units": 10,
+      "average_paired_group_payload_bytes": 14823424.0,
+      "estimated_text_weight_bytes": 18748609184,
+      "exact_text_byte_numerator": 18748609184,
+      "exact_text_byte_denominator": 1,
+      "estimated_decimal_gb": 18.748609184,
+      "uniform_estimated_text_weight_bytes": 18748609184,
+      "within_uniform_nano_size_estimate": true
+    },
+    "selection_seconds": 0.013012500014156103
+  },
+  "joint_refinement": {
+    "method": "fixed top feasible two-layer changes by additive score, bytes, lexicographic choices",
+    "trial_limit": 8,
+    "d8_unit_budget": 10,
+    "trials": [
+      {
+        "layer_modes": [
+          "oriented_vq8_vq8",
+          "oriented_vq8_vq8",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq16_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq16_vq16",
+          "oriented_vq8_vq16"
+        ],
+        "expert_payload_bytes": 16723968,
+        "additive_train_score": 0.43581812223419547,
+        "d8_projection_units": 10,
+        "trial_index": 0,
+        "joint_train_probe_kl": 0.548264067620039,
+        "probe_seconds": 5.494703299977118
+      },
+      {
+        "layer_modes": [
+          "oriented_vq8_vq8",
+          "oriented_vq8_vq8",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq8",
+          "oriented_vq8_vq16",
+          "oriented_vq16_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq16_vq16",
+          "oriented_vq16_vq16",
+          "oriented_vq8_vq16"
+        ],
+        "expert_payload_bytes": 16576512,
+        "additive_train_score": 0.43612071103416383,
+        "d8_projection_units": 10,
+        "trial_index": 1,
+        "joint_train_probe_kl": 0.5496790520846844,
+        "probe_seconds": 6.236852999980329
+      },
+      {
+        "layer_modes": [
+          "oriented_vq8_vq8",
+          "oriented_vq8_vq8",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq16_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq16_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq16"
+        ],
+        "expert_payload_bytes": 16723968,
+        "additive_train_score": 0.43685946508776397,
+        "d8_projection_units": 10,
+        "trial_index": 2,
+        "joint_train_probe_kl": 0.5587918013334274,
+        "probe_seconds": 6.430161399999633
+      },
+      {
+        "layer_modes": [
+          "oriented_vq8_vq8",
+          "oriented_vq8_vq8",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq8",
+          "oriented_vq8_vq16",
+          "oriented_vq16_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq16_vq16",
+          "oriented_vq16_vq16"
+        ],
+        "expert_payload_bytes": 16576512,
+        "additive_train_score": 0.4369132634019479,
+        "d8_projection_units": 10,
+        "trial_index": 3,
+        "joint_train_probe_kl": 0.5304724611341953,
+        "probe_seconds": 7.293409599980805
+      },
+      {
+        "layer_modes": [
+          "oriented_vq8_vq8",
+          "oriented_vq8_vq8",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq8",
+          "oriented_vq16_vq16",
+          "oriented_vq16_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq16_vq16",
+          "oriented_vq8_vq16"
+        ],
+        "expert_payload_bytes": 16576512,
+        "additive_train_score": 0.43715543090365827,
+        "d8_projection_units": 10,
+        "trial_index": 4,
+        "joint_train_probe_kl": 0.5546908862888813,
+        "probe_seconds": 6.590866200014716
+      },
+      {
+        "layer_modes": [
+          "oriented_vq8_vq8",
+          "oriented_vq8_vq8",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq16_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq16_vq16"
+        ],
+        "expert_payload_bytes": 16723968,
+        "additive_train_score": 0.43765201745554805,
+        "d8_projection_units": 10,
+        "trial_index": 5,
+        "joint_train_probe_kl": 0.5379771552979946,
+        "probe_seconds": 5.995842800009996
+      },
+      {
+        "layer_modes": [
+          "oriented_vq8_vq8",
+          "oriented_vq8_vq8",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq16_vq16",
+          "oriented_vq16_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq16"
+        ],
+        "expert_payload_bytes": 16723968,
+        "additive_train_score": 0.4378941849572584,
+        "d8_projection_units": 10,
+        "trial_index": 6,
+        "joint_train_probe_kl": 0.5631766207516193,
+        "probe_seconds": 6.850124399992637
+      },
+      {
+        "layer_modes": [
+          "oriented_vq8_vq8",
+          "oriented_vq8_vq8",
+          "oriented_vq8_vq8",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq16_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq16_vq16",
+          "oriented_vq16_vq16",
+          "oriented_vq8_vq16"
+        ],
+        "expert_payload_bytes": 16576512,
+        "additive_train_score": 0.43801240413449705,
+        "d8_projection_units": 10,
+        "trial_index": 7,
+        "joint_train_probe_kl": 0.5557941012084484,
+        "probe_seconds": 6.271844100003364
+      },
+      {
+        "layer_modes": [
+          "oriented_vq8_vq8",
+          "oriented_vq8_vq8",
+          "oriented_vq8_vq16",
+          "oriented_vq16_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq16_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq16",
+          "oriented_vq8_vq16"
+        ],
+        "expert_payload_bytes": 16723968,
+        "additive_train_score": 0.438023520517163,
+        "d8_projection_units": 10,
+        "trial_index": 8,
+        "joint_train_probe_kl": 0.5584018044173717,
+        "probe_seconds": 6.111125499999616
+      }
+    ],
+    "changed_allocation": true,
+    "selected_trial_index": 3,
+    "original_joint_train_probe_kl": 0.548264067620039,
+    "selected_joint_train_probe_kl": 0.5304724611341953,
+    "total_joint_probe_seconds": 57.274930299958214
+  },
+  "selected_allocation": {
+    "layer_modes": [
+      "oriented_vq8_vq8",
+      "oriented_vq8_vq8",
+      "oriented_vq8_vq16",
+      "oriented_vq8_vq8",
+      "oriented_vq8_vq16",
+      "oriented_vq16_vq16",
+      "oriented_vq8_vq16",
+      "oriented_vq8_vq16",
+      "oriented_vq16_vq16",
+      "oriented_vq16_vq16"
+    ],
+    "expert_budget_bytes": 17018880,
+    "d8_unit_budget": 10,
+    "selected_d8_units": 10,
+    "nano_arithmetic_estimate": {
+      "scope": "hypothetical average Tiny layer-mode allocation applied across Nano routed groups; no Nano quality measurement",
+      "d8_projection_units": 10,
+      "average_paired_group_payload_bytes": 14823424.0,
+      "estimated_text_weight_bytes": 18748609184,
+      "exact_text_byte_numerator": 18748609184,
+      "exact_text_byte_denominator": 1,
+      "estimated_decimal_gb": 18.748609184,
+      "uniform_estimated_text_weight_bytes": 18748609184,
+      "within_uniform_nano_size_estimate": true
+    },
+    "selected_expert_payload_bytes": 16576512,
+    "unused_expert_budget_bytes": 442368,
+    "full_model_payload_bytes": 32137728,
+    "code_indices_sha256": "1ed5880e48896b61e0903e5ad2a2696962e7b88dd68e1a33fd26fe51948b6123",
+    "expert_payload_sha256": "3142389bf0d41ba5ed1a70bf6b24d56dd3942ec96a84c037a076c8581b0569f3",
+    "nonexpert_content_sha256": "db13bd2fc0dd063758a6064e492f12ff728f0e28fe2b7ab7a8e23b13004617b1",
+    "selected_score": 0.4369132634019479,
+    "joint_train_probe_kl": 0.5304724611341953,
+    "selection_method": "exact dual-budget Pareto DP plus fixed joint train KL trials"
+  },
+  "allocation_timing": {
+    "unique_projection_fits": 40,
+    "candidate_sensitivity_probes": 40,
+    "fit_seconds": 39.38721350010019,
+    "sensitivity_seconds": 52.652547100005904,
+    "selection_seconds": 0.013012500014156103,
+    "joint_probe_seconds": 57.274930299958214,
+    "max_sampled_combined_rss_bytes": 1400176640
+  },
+  "uniform_vs_adaptive": {
+    "expert_budget_bytes": 17018880,
+    "d8_unit_budget": 10,
+    "selected_d8_units": 10,
+    "uniform_nano_arithmetic_estimate": {
+      "scope": "hypothetical average Tiny layer-mode allocation applied across Nano routed groups; no Nano quality measurement",
+      "d8_projection_units": 10,
+      "average_paired_group_payload_bytes": 14823424.0,
+      "estimated_text_weight_bytes": 18748609184,
+      "exact_text_byte_numerator": 18748609184,
+      "exact_text_byte_denominator": 1,
+      "estimated_decimal_gb": 18.748609184,
+      "uniform_estimated_text_weight_bytes": 18748609184,
+      "within_uniform_nano_size_estimate": true
+    },
+    "adaptive_nano_arithmetic_estimate": {
+      "scope": "hypothetical average Tiny layer-mode allocation applied across Nano routed groups; no Nano quality measurement",
+      "d8_projection_units": 10,
+      "average_paired_group_payload_bytes": 14823424.0,
+      "estimated_text_weight_bytes": 18748609184,
+      "exact_text_byte_numerator": 18748609184,
+      "exact_text_byte_denominator": 1,
+      "estimated_decimal_gb": 18.748609184,
+      "uniform_estimated_text_weight_bytes": 18748609184,
+      "within_uniform_nano_size_estimate": true
+    },
+    "uniform_full_model_payload_bytes": 32580096,
+    "adaptive_full_model_payload_bytes": 32137728,
+    "adaptive_minus_uniform_quality": {
+      "nll": -0.05201077461242676,
+      "perplexity": -14.85108109940137,
+      "kl_teacher_mean": -0.059261471033096313,
+      "top1_teacher_agreement": 0.017578125
+    }
+  }
+}

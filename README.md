@@ -113,6 +113,8 @@ A fresh TinyMoE full-model validation study tested activation-aware output facto
 
 Fixed-byte QAT now supports both orientations, with 128 or 256 predeclared train updates on streamed FP32 teacher targets. The harness can also recover an explicitly supplied, independently verified adaptive allocation plan. [Oriented QAT methodology](docs/hybrid-healing-methodology.md). Real oriented QAT measurements are pending.
 
+An [actual adaptive orientation experiment](results/benchmark_adaptive_oriented_streamed_cpu.json) allocates per-layer VQ rates using model-level teacher KL measured on independent train probes, under the uniform mixed variant's exact byte and D8-unit ceilings. On new validation, uniform VQ8/VQ16 used 32.58 MB / PPL 293.03, the additive allocator used 32.29 MB / PPL 280.04, and joint train-only refinement used 32.14 MB / PPL 278.18 (full INT4: 53.16 MB / PPL 201.97). The selected plan retains ten D8 projection units, corresponding to the same hypothetical 18.75 GB Nano text budget. Streamed capture limited resident calibration payload to 28.34 MB rather than 264.31 MB. [Methodology](docs/adaptive-oriented-methodology.md).
+
 ### Native CPU lookup pilot
 
 For a real TinyMoE down-projection bank, VQ4 uses 0.67 MB versus 1.25 MB for INT4. Both native kernels used one CPU thread. Batch-1 VQ lookup took 0.152 ms per expert versus 0.290 ms for direct packed INT4 (1.92×); at batch 8 the speedup reached 2.97×. The VQ projection matched the decoded weights within 9.0e-7 absolute output error. These timings characterize the portable matrix kernels. [Native and PyTorch projection results](results/benchmark_native_int4_lookup_cpu.json) · [Build instructions](docs/native-lookup.md).
