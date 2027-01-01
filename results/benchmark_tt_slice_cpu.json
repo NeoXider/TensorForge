@@ -1,0 +1,540 @@
+{
+  "schema": 1,
+  "scope": "one projection bank and unchanged router; not a full-model benchmark",
+  "timing_note": "warm selected-expert CPU reference execution, including dequantization or TT contractions but excluding file loading; no production speed claim",
+  "bank_shape": [
+    8,
+    384,
+    768
+  ],
+  "bank_sha256": "abd654af78c824a4ad4af27959f3cd92575cd6c465bd4945a94d0b3f69353589",
+  "router_sha256": "258b20f40eb0f04bb7fe3c58e616d07a68364aec20c3ae98195af0dd1ac8231d",
+  "settings": {
+    "out_dims": [
+      8,
+      8,
+      6
+    ],
+    "in_dims": [
+      8,
+      8,
+      12
+    ],
+    "tt_rank_caps": [
+      16,
+      32
+    ],
+    "shared_rank_cap": 128,
+    "shared_group_size": 4,
+    "quant_group_size": 64,
+    "input_seed": 128,
+    "input_tokens": 4,
+    "tt_fit": "one independent FP32 fit per expert and rank; same cores converted to FP16 and INT4"
+  },
+  "fp32_tt_fit_seconds_per_rank": {
+    "16": 0.0765149999933783,
+    "32": 0.0771999999997206
+  },
+  "configs": {
+    "raw": {
+      "storage": "raw",
+      "expert_payload_bytes_independent": 9437184,
+      "expert_payload_bytes_codec": 9437184,
+      "router_payload_bytes": 12288,
+      "total_payload_bytes": 9449472,
+      "serialized_file_bytes": {
+        "expert-bank-000.safetensors": 9437272,
+        "router.safetensors": 12368
+      },
+      "expert_serialized_bytes": 9437272,
+      "router_serialized_bytes": 12368,
+      "total_serialized_bytes": 9449640,
+      "router_exact": true,
+      "weight_relative_sse": 0.0,
+      "projection_relative_sse": 0.0,
+      "direct_vs_reconstructed_max_abs_error": 0.0,
+      "direct_vs_reconstructed_relative_sse": 0.0,
+      "actual_ranks": null,
+      "selected_expert_cpu_seconds": {
+        "expert_idx": 0,
+        "tokens": 4,
+        "warmup": 2,
+        "repeats": 5,
+        "median": 3.950000973418355e-05,
+        "samples": [
+          4.169999738223851e-05,
+          4.060001811012626e-05,
+          3.950000973418355e-05,
+          3.91000066883862e-05,
+          3.9000005926936865e-05
+        ]
+      },
+      "compression_ratio_vs_raw_payload": 1.0,
+      "compression_ratio_vs_raw_serialized": 1.0
+    },
+    "int4": {
+      "storage": "int4",
+      "expert_payload_bytes_independent": 1253376,
+      "expert_payload_bytes_codec": 1253376,
+      "router_payload_bytes": 12288,
+      "total_payload_bytes": 1265664,
+      "serialized_file_bytes": {
+        "expert-bank-000.safetensors": 156936,
+        "expert-bank-001.safetensors": 156936,
+        "expert-bank-002.safetensors": 156936,
+        "expert-bank-003.safetensors": 156936,
+        "expert-bank-004.safetensors": 156936,
+        "expert-bank-005.safetensors": 156936,
+        "expert-bank-006.safetensors": 156936,
+        "expert-bank-007.safetensors": 156936,
+        "router.safetensors": 12368
+      },
+      "expert_serialized_bytes": 1255488,
+      "router_serialized_bytes": 12368,
+      "total_serialized_bytes": 1267856,
+      "router_exact": true,
+      "weight_relative_sse": 0.011656509816064234,
+      "projection_relative_sse": 0.011472333240557268,
+      "direct_vs_reconstructed_max_abs_error": 0.0,
+      "direct_vs_reconstructed_relative_sse": 0.0,
+      "actual_ranks": null,
+      "selected_expert_cpu_seconds": {
+        "expert_idx": 0,
+        "tokens": 4,
+        "warmup": 2,
+        "repeats": 5,
+        "median": 0.0004158999945502728,
+        "samples": [
+          0.0004158999945502728,
+          0.0004138000076636672,
+          0.0004124999977648258,
+          0.0004200999974273145,
+          0.00043269997695460916
+        ]
+      },
+      "compression_ratio_vs_raw_payload": 7.466019417475728,
+      "compression_ratio_vs_raw_serialized": 7.45324390151563
+    },
+    "shared_rank128": {
+      "storage": "shared",
+      "expert_payload_bytes_independent": 313344,
+      "expert_payload_bytes_codec": 313344,
+      "router_payload_bytes": 12288,
+      "total_payload_bytes": 325632,
+      "serialized_file_bytes": {
+        "expert-bank-000.safetensors": 315056,
+        "router.safetensors": 12368
+      },
+      "expert_serialized_bytes": 315056,
+      "router_serialized_bytes": 12368,
+      "total_serialized_bytes": 327424,
+      "router_exact": true,
+      "weight_relative_sse": 0.6141727657486419,
+      "projection_relative_sse": 0.6156335516395404,
+      "direct_vs_reconstructed_max_abs_error": 8.344650268554688e-07,
+      "direct_vs_reconstructed_relative_sse": 2.1191609448554339e-13,
+      "actual_ranks": [
+        [
+          128,
+          128
+        ]
+      ],
+      "selected_expert_cpu_seconds": {
+        "expert_idx": 0,
+        "tokens": 4,
+        "warmup": 2,
+        "repeats": 5,
+        "median": 0.00050380002357997,
+        "samples": [
+          0.0005073999927844852,
+          0.0004926999972667545,
+          0.0005010000022593886,
+          0.00050380002357997,
+          0.0005387999990489334
+        ]
+      },
+      "compression_ratio_vs_raw_payload": 29.0188679245283,
+      "compression_ratio_vs_raw_serialized": 28.86056000781861
+    },
+    "tt_rank16_fp16": {
+      "storage": "tt",
+      "expert_payload_bytes_independent": 296960,
+      "expert_payload_bytes_codec": 296960,
+      "router_payload_bytes": 12288,
+      "total_payload_bytes": 309248,
+      "serialized_file_bytes": {
+        "expert-bank-000.safetensors": 37608,
+        "expert-bank-001.safetensors": 37608,
+        "expert-bank-002.safetensors": 37608,
+        "expert-bank-003.safetensors": 37608,
+        "expert-bank-004.safetensors": 37608,
+        "expert-bank-005.safetensors": 37608,
+        "expert-bank-006.safetensors": 37608,
+        "expert-bank-007.safetensors": 37608,
+        "router.safetensors": 12368
+      },
+      "expert_serialized_bytes": 300864,
+      "router_serialized_bytes": 12368,
+      "total_serialized_bytes": 313232,
+      "router_exact": true,
+      "weight_relative_sse": 0.9108812457637262,
+      "projection_relative_sse": 0.9151191637461596,
+      "direct_vs_reconstructed_max_abs_error": 3.5762786865234375e-07,
+      "direct_vs_reconstructed_relative_sse": 1.722577784199874e-13,
+      "actual_ranks": [
+        [
+          1,
+          16,
+          16,
+          1
+        ],
+        [
+          1,
+          16,
+          16,
+          1
+        ],
+        [
+          1,
+          16,
+          16,
+          1
+        ],
+        [
+          1,
+          16,
+          16,
+          1
+        ],
+        [
+          1,
+          16,
+          16,
+          1
+        ],
+        [
+          1,
+          16,
+          16,
+          1
+        ],
+        [
+          1,
+          16,
+          16,
+          1
+        ],
+        [
+          1,
+          16,
+          16,
+          1
+        ]
+      ],
+      "selected_expert_cpu_seconds": {
+        "expert_idx": 0,
+        "tokens": 4,
+        "warmup": 2,
+        "repeats": 5,
+        "median": 0.0002986000035889447,
+        "samples": [
+          0.00030509999487549067,
+          0.000292200013063848,
+          0.00029349999385885894,
+          0.0002986000035889447,
+          0.0003074999840464443
+        ]
+      },
+      "compression_ratio_vs_raw_payload": 30.556291390728475,
+      "compression_ratio_vs_raw_serialized": 30.168182050365225
+    },
+    "tt_rank16_int4": {
+      "storage": "tt",
+      "expert_payload_bytes_independent": 78880,
+      "expert_payload_bytes_codec": 78880,
+      "router_payload_bytes": 12288,
+      "total_payload_bytes": 91168,
+      "serialized_file_bytes": {
+        "expert-bank-000.safetensors": 10548,
+        "expert-bank-001.safetensors": 10548,
+        "expert-bank-002.safetensors": 10548,
+        "expert-bank-003.safetensors": 10548,
+        "expert-bank-004.safetensors": 10548,
+        "expert-bank-005.safetensors": 10548,
+        "expert-bank-006.safetensors": 10548,
+        "expert-bank-007.safetensors": 10548,
+        "router.safetensors": 12368
+      },
+      "expert_serialized_bytes": 84384,
+      "router_serialized_bytes": 12368,
+      "total_serialized_bytes": 96752,
+      "router_exact": true,
+      "weight_relative_sse": 0.9139496238203774,
+      "projection_relative_sse": 0.9179341810567481,
+      "direct_vs_reconstructed_max_abs_error": 3.2782554626464844e-07,
+      "direct_vs_reconstructed_relative_sse": 1.6022076722305416e-13,
+      "actual_ranks": [
+        [
+          1,
+          16,
+          16,
+          1
+        ],
+        [
+          1,
+          16,
+          16,
+          1
+        ],
+        [
+          1,
+          16,
+          16,
+          1
+        ],
+        [
+          1,
+          16,
+          16,
+          1
+        ],
+        [
+          1,
+          16,
+          16,
+          1
+        ],
+        [
+          1,
+          16,
+          16,
+          1
+        ],
+        [
+          1,
+          16,
+          16,
+          1
+        ],
+        [
+          1,
+          16,
+          16,
+          1
+        ]
+      ],
+      "selected_expert_cpu_seconds": {
+        "expert_idx": 0,
+        "tokens": 4,
+        "warmup": 2,
+        "repeats": 5,
+        "median": 0.0006058999861124903,
+        "samples": [
+          0.0006210999854374677,
+          0.000601400010054931,
+          0.0006254999898374081,
+          0.0005967000033706427,
+          0.0006058999861124903
+        ]
+      },
+      "compression_ratio_vs_raw_payload": 103.64899964899965,
+      "compression_ratio_vs_raw_serialized": 97.66867868364479
+    },
+    "tt_rank32_fp16": {
+      "storage": "tt",
+      "expert_payload_bytes_independent": 1118208,
+      "expert_payload_bytes_codec": 1118208,
+      "router_payload_bytes": 12288,
+      "total_payload_bytes": 1130496,
+      "serialized_file_bytes": {
+        "expert-bank-000.safetensors": 140264,
+        "expert-bank-001.safetensors": 140264,
+        "expert-bank-002.safetensors": 140264,
+        "expert-bank-003.safetensors": 140264,
+        "expert-bank-004.safetensors": 140264,
+        "expert-bank-005.safetensors": 140264,
+        "expert-bank-006.safetensors": 140264,
+        "expert-bank-007.safetensors": 140264,
+        "router.safetensors": 12368
+      },
+      "expert_serialized_bytes": 1122112,
+      "router_serialized_bytes": 12368,
+      "total_serialized_bytes": 1134480,
+      "router_exact": true,
+      "weight_relative_sse": 0.711142945316099,
+      "projection_relative_sse": 0.7151967644575864,
+      "direct_vs_reconstructed_max_abs_error": 6.854534149169922e-07,
+      "direct_vs_reconstructed_relative_sse": 2.329617202688007e-13,
+      "actual_ranks": [
+        [
+          1,
+          32,
+          32,
+          1
+        ],
+        [
+          1,
+          32,
+          32,
+          1
+        ],
+        [
+          1,
+          32,
+          32,
+          1
+        ],
+        [
+          1,
+          32,
+          32,
+          1
+        ],
+        [
+          1,
+          32,
+          32,
+          1
+        ],
+        [
+          1,
+          32,
+          32,
+          1
+        ],
+        [
+          1,
+          32,
+          32,
+          1
+        ],
+        [
+          1,
+          32,
+          32,
+          1
+        ]
+      ],
+      "selected_expert_cpu_seconds": {
+        "expert_idx": 0,
+        "tokens": 4,
+        "warmup": 2,
+        "repeats": 5,
+        "median": 0.0007787000213284045,
+        "samples": [
+          0.0010102000087499619,
+          0.001248600019607693,
+          0.0007787000213284045,
+          0.0007016999879851937,
+          0.0006385000015143305
+        ]
+      },
+      "compression_ratio_vs_raw_payload": 8.358695652173912,
+      "compression_ratio_vs_raw_serialized": 8.329490162894013
+    },
+    "tt_rank32_int4": {
+      "storage": "tt",
+      "expert_payload_bytes_independent": 297024,
+      "expert_payload_bytes_codec": 297024,
+      "router_payload_bytes": 12288,
+      "total_payload_bytes": 309312,
+      "serialized_file_bytes": {
+        "expert-bank-000.safetensors": 37824,
+        "expert-bank-001.safetensors": 37824,
+        "expert-bank-002.safetensors": 37824,
+        "expert-bank-003.safetensors": 37824,
+        "expert-bank-004.safetensors": 37824,
+        "expert-bank-005.safetensors": 37824,
+        "expert-bank-006.safetensors": 37824,
+        "expert-bank-007.safetensors": 37824,
+        "router.safetensors": 12368
+      },
+      "expert_serialized_bytes": 302592,
+      "router_serialized_bytes": 12368,
+      "total_serialized_bytes": 314960,
+      "router_exact": true,
+      "weight_relative_sse": 0.7213207042334093,
+      "projection_relative_sse": 0.7251824095654463,
+      "direct_vs_reconstructed_max_abs_error": 7.152557373046875e-07,
+      "direct_vs_reconstructed_relative_sse": 2.0662578509623333e-13,
+      "actual_ranks": [
+        [
+          1,
+          32,
+          32,
+          1
+        ],
+        [
+          1,
+          32,
+          32,
+          1
+        ],
+        [
+          1,
+          32,
+          32,
+          1
+        ],
+        [
+          1,
+          32,
+          32,
+          1
+        ],
+        [
+          1,
+          32,
+          32,
+          1
+        ],
+        [
+          1,
+          32,
+          32,
+          1
+        ],
+        [
+          1,
+          32,
+          32,
+          1
+        ],
+        [
+          1,
+          32,
+          32,
+          1
+        ]
+      ],
+      "selected_expert_cpu_seconds": {
+        "expert_idx": 0,
+        "tokens": 4,
+        "warmup": 2,
+        "repeats": 5,
+        "median": 0.0009340999822597951,
+        "samples": [
+          0.0009814999939408153,
+          0.0009403000003658235,
+          0.0009340999822597951,
+          0.0009131999977398664,
+          0.0009220000065397471
+        ]
+      },
+      "compression_ratio_vs_raw_payload": 30.549968963376784,
+      "compression_ratio_vs_raw_serialized": 30.00266700533401
+    }
+  },
+  "source": {
+    "model": "FlameF0X/TinyMoE-100m-2x8-retrained",
+    "revision": "0c1d097c964b949bc0092fa8e99c88c325421167",
+    "layer": 0,
+    "projection": "w2",
+    "comparison": "same checkpoint tensors, stacking order, group sizes and rank128 as benchmark_archive_slice_cpu.json; timing differs"
+  },
+  "environment": {
+    "device": "cpu",
+    "torch": "2.14.1+cpu",
+    "threads": 2
+  }
+}

@@ -582,6 +582,13 @@ def _validate_manifest(root: Path) -> tuple[dict[str, object], dict[str, TensorI
     tensors = manifest.get("tensors")
     if not isinstance(payloads, list) or not isinstance(tensors, list):
         raise ArchiveError("manifest requires 'payloads' and 'tensors' lists")
+    payload_dir = root / PAYLOADS_DIR
+    if _is_reparse(payload_dir):
+        raise ArchiveError("payloads directory must not be a symlink or junction")
+    if not payload_dir.is_dir():
+        raise ArchiveError("archive payloads directory missing")
+    if {entry.name for entry in root.iterdir()} != {MANIFEST_NAME, PAYLOADS_DIR}:
+        raise ArchiveError("archive contains unexpected root files or directories")
     manifest_size = manifest_path.stat().st_size
     if type(manifest.get("payload_bytes")) is not int or manifest["payload_bytes"] < 0:
         raise ArchiveError("payload_bytes must be a non-negative integer")
@@ -590,6 +597,7 @@ def _validate_manifest(root: Path) -> tuple[dict[str, object], dict[str, TensorI
 
     payload_map: dict[str, dict] = {}
     seen_paths: set[str] = set()
+    expected_names: set[str] = set()
     total = 0
     for entry in payloads:
         if not isinstance(entry, dict):
@@ -603,6 +611,7 @@ def _validate_manifest(root: Path) -> tuple[dict[str, object], dict[str, TensorI
         if canonical in seen_paths:
             raise ArchiveError(f"duplicate payload path: {rel}")
         seen_paths.add(canonical)
+        expected_names.add(PurePosixPath(rel).name)
         if entry.get("representation") not in REPRESENTATIONS:
             raise ArchiveError(f"invalid payload representation: {rel}")
         size = _positive_int(entry.get("bytes"), "payload bytes")
@@ -615,7 +624,11 @@ def _validate_manifest(root: Path) -> tuple[dict[str, object], dict[str, TensorI
         if actual_size != size:
             raise ArchiveError(f"payload size mismatch: {rel}")
         total += size
-        digest = entry.get("sha256")
+        # A null explicitly disables validation. An omitted field is invalid
+        # rather than silently becoming null and failing on lazy access.
+        if "sha256" not in entry:
+            raise ArchiveError(f"missing sha256 field for {rel}")
+        digest = entry["sha256"]
         if digest is not None:
             if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
                 raise ArchiveError(f"invalid sha256 for {rel}")
@@ -627,6 +640,9 @@ def _validate_manifest(root: Path) -> tuple[dict[str, object], dict[str, TensorI
         ):
             raise ArchiveError(f"invalid tensor owners for {rel}")
         payload_map[pid] = entry
+
+    if {entry.name for entry in payload_dir.iterdir()} != expected_names:
+        raise ArchiveError("archive contains unlisted/orphan payload files or directories")
 
     info_map: dict[str, TensorInfo] = {}
     for entry in tensors:

@@ -9,7 +9,7 @@ environment.
 | Interpreter | PyTorch build | Transformers | Safetensors | Hugging Face Hub |
 |---|---|---|---|---|
 | `py -3.13` | `2.14.1+cpu` | 5.16.1 | 0.8.0 | 1.14.0 |
-| `C:/VP3090/.venv/Scripts/python.exe` | `2.14.1+cu126` | 5.27.1 | 0.8.0 | 2.8.0 |
+| CUDA environment (`$CUDA_PYTHON`) | `2.14.1+cu126` | 5.27.1 | 0.8.0 | 2.8.0 |
 
 The latter reports its compiled CUDA version as 12.6. This is build metadata;
 actual GPU availability and measurements must still be verified after the
@@ -17,20 +17,24 @@ operator releases the device. Both interpreters imported the Granite experts
 and Mixtral experts with the expected fused projection layout. No packages
 were installed.
 
-To re-check build metadata safely on CPU:
+From a PowerShell session in your TensorForge checkout, set `$PROJECT_ROOT`
+and the executable path for your CUDA-enabled Python environment. Reuse these
+variables in the subsequent commands. To re-check build metadata safely on CPU:
 
 ```powershell
-Set-Location C:/Git/TensorForge
+$PROJECT_ROOT = (Get-Location).Path
+$CUDA_PYTHON = 'C:/path/to/cuda-environment/Scripts/python.exe'
+Set-Location $PROJECT_ROOT
 $env:PYTHONDONTWRITEBYTECODE = '1'
 $env:OMP_NUM_THREADS = '2'
 $env:MKL_NUM_THREADS = '2'
-& 'C:/VP3090/.venv/Scripts/python.exe' -B -c "import torch, transformers; print(torch.__version__, torch.version.cuda, transformers.__version__)"
+& $CUDA_PYTHON -B -c "import torch, transformers; print(torch.__version__, torch.version.cuda, transformers.__version__)"
 ```
 
 ## TinyMoE GPU run
 
-Only run the following GPU benchmark after the operator releases Strata and
-any other workload using the required GPU memory. The benchmark binds no
+Only run the following GPU benchmark after the operator releases any existing
+workload using the required GPU memory. The benchmark binds no
 ports, changes no global configuration, and does not manage those processes.
 Check available CUDA memory first:
 
@@ -51,12 +55,12 @@ files. The benchmark verifies this snapshot's pinned digest manifest. Use
 result path to preserve CPU measurements.
 
 ```powershell
-Set-Location C:/Git/TensorForge
+Set-Location $PROJECT_ROOT
 $env:PYTHONDONTWRITEBYTECODE = '1'
 $env:OMP_NUM_THREADS = '2'
 $env:MKL_NUM_THREADS = '2'
 $env:CUDA_VISIBLE_DEVICES = '0'
-& 'C:/VP3090/.venv/Scripts/python.exe' -B -m benchmarks.benchmark_real --local-only --approve-load --cache-dir .cache/huggingface --device cuda:0 --ranks 64,128,192 --warmup 1 --repeats 3 --out results/benchmark_real_cuda.json
+& $CUDA_PYTHON -B -m benchmarks.benchmark_real --local-only --approve-load --cache-dir .cache/huggingface --device cuda:0 --ranks 64,128,192 --warmup 1 --repeats 3 --out results/benchmark_real_cuda.json
 ```
 
 This command requires at least 3 GiB free host RAM and 4 GiB free CUDA memory
@@ -98,7 +102,7 @@ verifies their upstream metadata, and hashes the local files after download.
 The only download destination is the project's ignored `.cache/huggingface`.
 
 ```powershell
-Set-Location C:/Git/TensorForge
+Set-Location $PROJECT_ROOT
 $env:PYTHONDONTWRITEBYTECODE = '1'
 py -3.13 -B -m benchmarks.benchmark_granite --download
 ```
@@ -106,12 +110,12 @@ py -3.13 -B -m benchmarks.benchmark_granite --download
 ### Evaluate the pinned 1B checkpoint after GPU release
 
 ```powershell
-Set-Location C:/Git/TensorForge
+Set-Location $PROJECT_ROOT
 $env:PYTHONDONTWRITEBYTECODE = '1'
 $env:OMP_NUM_THREADS = '2'
 $env:MKL_NUM_THREADS = '2'
 $env:CUDA_VISIBLE_DEVICES = '0'
-& 'C:/VP3090/.venv/Scripts/python.exe' -B -m benchmarks.benchmark_granite --local-only --approve-load --device cuda:0 --dtype bfloat16 --ranks 128 --warmup 1 --repeats 3 --out results/benchmark_granite_cuda.json
+& $CUDA_PYTHON -B -m benchmarks.benchmark_granite --local-only --approve-load --device cuda:0 --dtype bfloat16 --ranks 128 --warmup 1 --repeats 3 --out results/benchmark_granite_cuda.json
 ```
 
 For CPU evaluation, use `py -3.13 -B` with `--device cpu` and a separate
@@ -126,6 +130,7 @@ and residual multipliers are fixed across configurations. The output contains
 actual codec payload/serialized bytes, NLL, perplexity, teacher top-1
 agreement, KL, prefill and cached decode timings; CPU memory is an RSS sample
 and CUDA memory is peak allocated bytes, including conversion where labeled.
+Failed timing phases are recorded in the result and cause a nonzero exit status.
 
 ## Adapter and limitations
 

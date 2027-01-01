@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -139,3 +140,27 @@ def test_download_gate_refuses_low_ram_before_network(monkeypatch):
     monkeypatch.setattr(gr, "available_ram_bytes", lambda: 1)
     with pytest.raises(RuntimeError, match="5 GiB"):
         gr.download_or_get_snapshot(True)
+
+
+@pytest.mark.parametrize("decode, reason", [
+    ({"tokens_per_s": 10.0}, None),
+    ({"error": "RuntimeError: cache unavailable"}, "RuntimeError: cache unavailable"),
+    ({"tokens_per_s": None}, "missing or invalid throughput"),
+])
+def test_timing_failure_affects_report_and_cli(monkeypatch, tmp_path, decode, reason):
+    from benchmarks import benchmark_real as common
+
+    timing = {"forward_prefill": {"tokens_per_s": 15.0}, "decode_4steps": decode}
+    monkeypatch.setattr(common, "time_forward_decode", lambda *_: timing)
+    report = {"configs": {}, "failures": []}
+    report["configs"]["original"] = {
+        "timing": gr._measure_timing(report, "original", None, None, "cpu", SimpleNamespace(warmup=1, repeats=2)),
+    }
+    assert report["configs"]["original"]["timing"] == timing
+    assert report["failures"] == ([] if reason is None else [f"original decode_4steps: {reason}"])
+    monkeypatch.setattr(gr, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(gr, "download_or_get_snapshot", lambda *_: ("fake", 3))
+    monkeypatch.setattr(gr, "run_evaluation", lambda *_: report)
+    out = tmp_path / "results" / "test.json"
+    assert gr.main(["--local-only", "--approve-load", "--out", str(out)]) == int(reason is not None)
+    assert json.loads(out.read_text(encoding="utf-8")) == report

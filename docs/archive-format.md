@@ -64,8 +64,13 @@ factors; wiring it into a model remains the caller's responsibility.
 names in source order, each pointing at one payload id. `payload_bytes` is the
 sum of actual payload file sizes (including safetensors headers, INT4 scales,
 and padding), and `serialized_bytes = payload_bytes + manifest_bytes` is the
-total archive size on disk. `sha256` is computed per payload by default and can
-be disabled with `compute_sha256=False` / `--no-sha256`.
+total serialized file bytes in the archive (filesystem allocation and directory
+metadata are excluded). The root must contain exactly `manifest.json` and
+`payloads/`, and the payload directory must contain exactly the listed files;
+unlisted files and extra directories are rejected so that the byte total is
+complete. The `sha256` field is mandatory for each payload: by default the
+digest is computed, while `compute_sha256=False` / `--no-sha256` writes
+an explicit null and disables checksum validation.
 
 Representations:
 

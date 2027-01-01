@@ -407,6 +407,36 @@ def test_sha256_optional_and_tamper_detection(tmp_path, small_source):
         assert len(arc.names()) == len(load_file(str(small_source)))
 
 
+def test_missing_sha256_field_rejected_at_open(tmp_path, small_source):
+    out = tmp_path / "out"
+    pack(small_source, out, compute_sha256=False)
+    with open_archive(out) as arc:
+        assert arc.names()
+    _edit_manifest(out, lambda m: m["payloads"][0].pop("sha256"))
+    with pytest.raises(ArchiveError, match="missing sha256 field"):
+        open_archive(out)
+
+
+@pytest.mark.parametrize("extra", [
+    "unlisted.txt",
+    "unexpected-directory",
+    "payloads/orphan.safetensors",
+    "payloads/orphan-directory",
+])
+def test_unlisted_archive_files_and_directories_rejected(tmp_path, small_source, extra):
+    out = tmp_path / "out"
+    manifest = pack(small_source, out)
+    independent = sum(path.stat().st_size for path in out.rglob("*") if path.is_file())
+    assert independent == manifest["serialized_bytes"]
+    orphan = out / extra
+    if extra.endswith("directory"):
+        orphan.mkdir()
+    else:
+        orphan.write_bytes(b"unexpected unaccounted bytes")
+    with pytest.raises(ArchiveError, match="unexpected root|unlisted/orphan"):
+        open_archive(out)
+
+
 def test_lazy_payload_loading(tmp_path, small_source, monkeypatch):
     out = tmp_path / "lazy"
     pack(small_source, out, rules=[int4("w2")])

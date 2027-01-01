@@ -107,3 +107,17 @@ def test_cli_refuses_unapproved_full_weight_load():
     with pytest.raises(SystemExit) as exc:
         full.main([])
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("decode, reason", [
+    ({"tokens_per_s": 10.0}, None),
+    ({"error": "RuntimeError: cache unavailable"}, "RuntimeError: cache unavailable"),
+    ({"tokens_per_s": 0}, "missing or invalid throughput"),
+])
+def test_timing_records_decode_failure(monkeypatch, decode, reason):
+    timing = {"forward_prefill": {"tokens_per_s": 15.0}, "decode_4steps": decode}
+    monkeypatch.setattr(full.base, "time_forward_decode", lambda *_: timing)
+    report = {"failures": []}
+    actual = full._measure_timing(report, "full_int4", None, None, SimpleNamespace(warmup=1, repeats=1))
+    assert actual == timing
+    assert report["failures"] == ([] if reason is None else [f"full_int4 decode_4steps: {reason}"])

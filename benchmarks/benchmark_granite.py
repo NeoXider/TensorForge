@@ -9,6 +9,7 @@ import argparse
 import gc
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -220,6 +221,19 @@ def load_original(snapshot, device, dtype):
     return model.eval().to(device)
 
 
+def _measure_timing(report, name, model, prompt, device, args):
+    from . import benchmark_real as common
+
+    timing = common.time_forward_decode(model, prompt, device, args.warmup, args.repeats)
+    for phase in ("forward_prefill", "decode_4steps"):
+        measurement = timing.get(phase, {})
+        rate = measurement.get("tokens_per_s")
+        if measurement.get("error") or rate is None or not math.isfinite(rate) or rate <= 0:
+            reason = measurement.get("error") or "missing or invalid throughput"
+            report["failures"].append(f"{name} {phase}: {reason}")
+    return timing
+
+
 def run_evaluation(snapshot, args):
     import torch
     from transformers import AutoTokenizer
@@ -254,6 +268,7 @@ def run_evaluation(snapshot, args):
         "evaluation": {"sentences_n": len(inputs), "max_tokens_per_sentence": 64,
                        "sentences_sha256": hashlib.sha256("\n".join(t for _, t in sentences).encode()).hexdigest()},
         "configs": {},
+        "failures": [],
     }
     teacher_logits = None
     baseline_accounting = None
@@ -320,7 +335,7 @@ def run_evaluation(snapshot, args):
                 "load_and_conversion_memory_bytes": transition_peak,
                 "eval_execution_memory_bytes": eval_peak,
                 "quality_vs_original": quality,
-                "timing": common.time_forward_decode(model, prompt, device, args.warmup, args.repeats),
+                "timing": _measure_timing(report, name, model, prompt, device, args),
                 "memory_note": "separate single model per variant; teacher logits retained on CPU only",
             }
             if name == "identity_custom":
@@ -362,8 +377,9 @@ def main(argv=None) -> int:
         report = run_evaluation(snapshot, args)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
-        print(json.dumps({"out": str(out.relative_to(PROJECT_ROOT)), "configs": list(report["configs"])}))
-        return 0
+        print(json.dumps({"out": str(out.relative_to(PROJECT_ROOT)), "configs": list(report["configs"]),
+                          "failures": report["failures"]}))
+        return 1 if report["failures"] else 0
     except Exception as exc:
         print(f"Granite benchmark failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2

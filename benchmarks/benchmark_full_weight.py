@@ -12,6 +12,7 @@ import json
 import math
 import os
 from pathlib import Path
+import sys
 import time
 
 import torch
@@ -261,6 +262,17 @@ def budget_summary(compacts, ceilings: list[tuple[int, int]]) -> dict:
             "private_residual_bytes": private, "corrected_experts": corrected}
 
 
+def _measure_timing(report, name, model, prompt, args):
+    timing = base.time_forward_decode(model, prompt, "cpu", args.warmup, args.repeats)
+    for phase in ("forward_prefill", "decode_4steps"):
+        measurement = timing.get(phase, {})
+        rate = measurement.get("tokens_per_s")
+        if measurement.get("error") or rate is None or not math.isfinite(rate) or rate <= 0:
+            reason = measurement.get("error") or "missing or invalid throughput"
+            report["failures"].append(f"{name} {phase}: {reason}")
+    return timing
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--approve-load", action="store_true")
@@ -329,10 +341,10 @@ def main(argv=None) -> int:
             **total_payload(original_nonexperts, original_experts),
             "nonexpert_accounting": original_nonexperts,
             "quality_vs_fp32_teacher": base.compute_quality(teacher, teacher, inputs),
-            "timing": base.time_forward_decode(model, prompt, "cpu", args.warmup, args.repeats),
         }},
         "failures": [],
     }
+    report["configs"]["fp32"]["timing"] = _measure_timing(report, "fp32", model, prompt, args)
     policy = pack_nonexperts(model)
     nonexperts = nonexpert_accounting(model, originals)
     serialized_nonexperts = serialize_nonexperts(model, originals)
@@ -358,7 +370,7 @@ def main(argv=None) -> int:
             **total_payload(nonexperts, experts_bytes, expert_serialized, serialized_nonexperts),
             "quality_vs_fp32_teacher": quality,
             "quality_eval_seconds": elapsed,
-            "timing": base.time_forward_decode(model, prompt, "cpu", args.warmup, args.repeats),
+            "timing": _measure_timing(report, name, model, prompt, args),
             "combined_rss_bytes": base.rss_bytes(),
             **extra,
         }
@@ -441,8 +453,8 @@ def main(argv=None) -> int:
         return 1
     finally:
         restore()
-    print(json.dumps({"out": str(out), "configs": list(report["configs"]), "failures": []}))
-    return 0
+    print(json.dumps({"out": str(out), "configs": list(report["configs"]), "failures": report["failures"]}))
+    return 1 if report["failures"] else 0
 
 
 if __name__ == "__main__":
