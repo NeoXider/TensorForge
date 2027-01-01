@@ -1,0 +1,481 @@
+{
+  "schema": 1,
+  "fixture": {
+    "model": "FlameF0X/TinyMoE-100m-2x8-retrained",
+    "revision": "0c1d097c964b949bc0092fa8e99c88c325421167",
+    "weight_sha256": "feb1cc5a5140f3ec7c357ecb9b13f54b17575d76c792459f563ce061a1527c6a",
+    "projection": "model.layers.0.block_sparse_moe.experts.<expert>.w2.weight",
+    "expert_ids": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ]
+  },
+  "environment": {
+    "device": "CPU",
+    "torch_threads": 2,
+    "torch_version": "2.14.1+cpu",
+    "free_ram_bytes_start": 15045849088,
+    "timing_scope": "per-expert projection loop plus output stacking; PyTorch eager reference, includes selected factor/weight decoding"
+  },
+  "metric_scope": "single real weight bank, activation-free fit, synthetic projection inputs; not language-model accuracy, generation speed or deployment memory",
+  "serialization_scope": "raw/shared/mixture each one bank file, dense INT4 sum of separate expert files; use payload bytes for a header-independent comparison",
+  "weight_shape": [
+    8,
+    384,
+    768
+  ],
+  "settings": {
+    "rank": 128,
+    "group_size": 4,
+    "quant_group_size": 64,
+    "basis_counts": [
+      1,
+      2
+    ],
+    "mixture_training_steps": 8,
+    "probe_seed": 817,
+    "probe_rows_per_expert": 32,
+    "probe_distribution": "standard normal, common fixed CPU matrix for every expert",
+    "warmup": 1,
+    "repeats": 3
+  },
+  "variants": {
+    "fp32": {
+      "stored_payload_bytes": 9437184,
+      "serialized_bytes": 9437264,
+      "serialization_method": "safetensors_fp32_bank",
+      "payload_compression_vs_fp32": 1.0,
+      "payload_bits_per_original_weight": 32.0,
+      "fit_seconds": 0.0,
+      "projection_metrics": {
+        "weight_sse": 0.0,
+        "reference_weight_energy": 946.3122442957888,
+        "normalized_weight_sse": 0.0,
+        "projection_output_sse": 0.0,
+        "reference_projection_output_energy": 30546.438402100808,
+        "normalized_projection_output_sse": 0.0,
+        "experts": [
+          {
+            "expert_id": 0,
+            "normalized_weight_sse": 0.0,
+            "normalized_projection_output_sse": 0.0
+          },
+          {
+            "expert_id": 1,
+            "normalized_weight_sse": 0.0,
+            "normalized_projection_output_sse": 0.0
+          },
+          {
+            "expert_id": 2,
+            "normalized_weight_sse": 0.0,
+            "normalized_projection_output_sse": 0.0
+          },
+          {
+            "expert_id": 3,
+            "normalized_weight_sse": 0.0,
+            "normalized_projection_output_sse": 0.0
+          },
+          {
+            "expert_id": 4,
+            "normalized_weight_sse": 0.0,
+            "normalized_projection_output_sse": 0.0
+          },
+          {
+            "expert_id": 5,
+            "normalized_weight_sse": 0.0,
+            "normalized_projection_output_sse": 0.0
+          },
+          {
+            "expert_id": 6,
+            "normalized_weight_sse": 0.0,
+            "normalized_projection_output_sse": 0.0
+          },
+          {
+            "expert_id": 7,
+            "normalized_weight_sse": 0.0,
+            "normalized_projection_output_sse": 0.0
+          }
+        ]
+      },
+      "reference_execution_timing": {
+        "median_seconds": 0.001104000024497509,
+        "samples_seconds": [
+          0.0011620000004768372,
+          0.001104000024497509,
+          0.00105489999987185
+        ],
+        "projection_rows": 256,
+        "projection_rows_per_second": 231884.05282556007
+      },
+      "metadata": {}
+    },
+    "int4": {
+      "stored_payload_bytes": 1253376,
+      "serialized_bytes": 1255488,
+      "serialization_method": "core_save_safetensors",
+      "payload_compression_vs_fp32": 7.529411764705882,
+      "payload_bits_per_original_weight": 4.25,
+      "fit_seconds": 0.022384700016118586,
+      "projection_metrics": {
+        "weight_sse": 11.030697964695637,
+        "reference_weight_energy": 946.3122442957888,
+        "normalized_weight_sse": 0.011656509816064234,
+        "projection_output_sse": 354.33161077122907,
+        "reference_projection_output_energy": 30546.438402100808,
+        "normalized_projection_output_sse": 0.01159976839548208,
+        "experts": [
+          {
+            "expert_id": 0,
+            "normalized_weight_sse": 0.011727176445184341,
+            "normalized_projection_output_sse": 0.011636602387398038
+          },
+          {
+            "expert_id": 1,
+            "normalized_weight_sse": 0.011626436736278181,
+            "normalized_projection_output_sse": 0.011593896589273716
+          },
+          {
+            "expert_id": 2,
+            "normalized_weight_sse": 0.011595640613245878,
+            "normalized_projection_output_sse": 0.011567985422752568
+          },
+          {
+            "expert_id": 3,
+            "normalized_weight_sse": 0.011614215312213023,
+            "normalized_projection_output_sse": 0.011782740872292438
+          },
+          {
+            "expert_id": 4,
+            "normalized_weight_sse": 0.011614307746645904,
+            "normalized_projection_output_sse": 0.01150053129431296
+          },
+          {
+            "expert_id": 5,
+            "normalized_weight_sse": 0.011745256715320692,
+            "normalized_projection_output_sse": 0.011424390623652317
+          },
+          {
+            "expert_id": 6,
+            "normalized_weight_sse": 0.011626896603130245,
+            "normalized_projection_output_sse": 0.011752001727017888
+          },
+          {
+            "expert_id": 7,
+            "normalized_weight_sse": 0.011681182770388345,
+            "normalized_projection_output_sse": 0.011571355182444813
+          }
+        ]
+      },
+      "reference_execution_timing": {
+        "median_seconds": 0.011339899996528402,
+        "samples_seconds": [
+          0.011273000010987744,
+          0.013647499989019707,
+          0.011339899996528402
+        ],
+        "projection_rows": 256,
+        "projection_rows_per_second": 22575.154990641175
+      },
+      "metadata": {
+        "quant_group_size": 64
+      }
+    },
+    "shared_rank128": {
+      "stored_payload_bytes": 313344,
+      "serialized_bytes": 315056,
+      "serialization_method": "core_save_safetensors",
+      "payload_compression_vs_fp32": 30.11764705882353,
+      "payload_bits_per_original_weight": 1.0625,
+      "fit_seconds": 0.3996721000003163,
+      "projection_metrics": {
+        "weight_sse": 581.1992083300454,
+        "reference_weight_energy": 946.3122442957888,
+        "normalized_weight_sse": 0.6141727657371197,
+        "projection_output_sse": 18882.98095625535,
+        "reference_projection_output_energy": 30546.438402100808,
+        "normalized_projection_output_sse": 0.6181729178271954,
+        "experts": [
+          {
+            "expert_id": 0,
+            "normalized_weight_sse": 0.566035072929159,
+            "normalized_projection_output_sse": 0.5819248668394493
+          },
+          {
+            "expert_id": 1,
+            "normalized_weight_sse": 0.6190989538262266,
+            "normalized_projection_output_sse": 0.6351882883609801
+          },
+          {
+            "expert_id": 2,
+            "normalized_weight_sse": 0.6356690592193145,
+            "normalized_projection_output_sse": 0.6328845395159125
+          },
+          {
+            "expert_id": 3,
+            "normalized_weight_sse": 0.6304035045679729,
+            "normalized_projection_output_sse": 0.6365750293806377
+          },
+          {
+            "expert_id": 4,
+            "normalized_weight_sse": 0.6338619315173099,
+            "normalized_projection_output_sse": 0.6303277345421598
+          },
+          {
+            "expert_id": 5,
+            "normalized_weight_sse": 0.614061100205762,
+            "normalized_projection_output_sse": 0.605092426782395
+          },
+          {
+            "expert_id": 6,
+            "normalized_weight_sse": 0.6494902481048592,
+            "normalized_projection_output_sse": 0.6618419654967984
+          },
+          {
+            "expert_id": 7,
+            "normalized_weight_sse": 0.5804382626524834,
+            "normalized_projection_output_sse": 0.5802817683873064
+          }
+        ]
+      },
+      "reference_execution_timing": {
+        "median_seconds": 0.009017499978654087,
+        "samples_seconds": [
+          0.00932519999332726,
+          0.008283399976789951,
+          0.009017499978654087
+        ],
+        "projection_rows": 256,
+        "projection_rows_per_second": 28389.243205544146
+      },
+      "metadata": {
+        "requested_rank": 128,
+        "actual_group_ranks": [
+          128,
+          128
+        ],
+        "group_size": 4,
+        "quant_group_size": 64
+      }
+    },
+    "mixture_rank128_bases1": {
+      "stored_payload_bytes": 783408,
+      "serialized_bytes": 786248,
+      "serialization_method": "core_save_safetensors",
+      "payload_compression_vs_fp32": 12.046320691134122,
+      "payload_bits_per_original_weight": 2.6564127604166665,
+      "fit_seconds": 2.2372834000270814,
+      "projection_metrics": {
+        "weight_sse": 464.45988601040176,
+        "reference_weight_energy": 946.3122442957888,
+        "normalized_weight_sse": 0.49081039457122944,
+        "projection_output_sse": 14971.189431696519,
+        "reference_projection_output_energy": 30546.438402100808,
+        "normalized_projection_output_sse": 0.49011243912046015,
+        "experts": [
+          {
+            "expert_id": 0,
+            "normalized_weight_sse": 0.4742356788479966,
+            "normalized_projection_output_sse": 0.4794401710620864
+          },
+          {
+            "expert_id": 1,
+            "normalized_weight_sse": 0.4938982802505912,
+            "normalized_projection_output_sse": 0.4937584638734679
+          },
+          {
+            "expert_id": 2,
+            "normalized_weight_sse": 0.4977541008260343,
+            "normalized_projection_output_sse": 0.4898378692911945
+          },
+          {
+            "expert_id": 3,
+            "normalized_weight_sse": 0.4939044543893937,
+            "normalized_projection_output_sse": 0.5020335376504953
+          },
+          {
+            "expert_id": 4,
+            "normalized_weight_sse": 0.48777353690447617,
+            "normalized_projection_output_sse": 0.4752224855819878
+          },
+          {
+            "expert_id": 5,
+            "normalized_weight_sse": 0.48453119582758,
+            "normalized_projection_output_sse": 0.4774758717664812
+          },
+          {
+            "expert_id": 6,
+            "normalized_weight_sse": 0.49652653836786503,
+            "normalized_projection_output_sse": 0.5097815003696309
+          },
+          {
+            "expert_id": 7,
+            "normalized_weight_sse": 0.4979594484040442,
+            "normalized_projection_output_sse": 0.49493729532332287
+          }
+        ]
+      },
+      "reference_execution_timing": {
+        "median_seconds": 0.011871800001244992,
+        "samples_seconds": [
+          0.011871800001244992,
+          0.012365200003841892,
+          0.011299800011329353
+        ],
+        "projection_rows": 256,
+        "projection_rows_per_second": 21563.705585770764
+      },
+      "metadata": {
+        "requested_basis_rank": 128,
+        "actual_basis_ranks": [
+          128,
+          128
+        ],
+        "basis_count": 1,
+        "actual_basis_counts": [
+          1,
+          1
+        ],
+        "group_size": 4,
+        "quant_group_size": 64,
+        "steps": 8,
+        "nonlinear": true,
+        "transposed": false,
+        "fit_settings": {
+          "learning_rate": 0.01,
+          "ridge": 0.0001
+        },
+        "group_fit_stats": [
+          {
+            "initial_float_mse": 0.42535436153411865,
+            "best_float_mse": 0.38385292887687683,
+            "initial_encoded_mse": 0.5454425755599769,
+            "trained_encoded_mse": 0.4899481225175153,
+            "encoded_mse": 0.4899481225175153,
+            "selected_trained": true
+          },
+          {
+            "initial_float_mse": 0.42696666717529297,
+            "best_float_mse": 0.3861396610736847,
+            "initial_encoded_mse": 0.5452169033574135,
+            "trained_encoded_mse": 0.49169766854218344,
+            "encoded_mse": 0.49169766854218344,
+            "selected_trained": true
+          }
+        ]
+      }
+    },
+    "mixture_rank128_bases2": {
+      "stored_payload_bytes": 940096,
+      "serialized_bytes": 943544,
+      "serialization_method": "core_save_safetensors",
+      "payload_compression_vs_fp32": 10.038532235005787,
+      "payload_bits_per_original_weight": 3.187717013888889,
+      "fit_seconds": 1.2774693999963347,
+      "projection_metrics": {
+        "weight_sse": 320.853488273419,
+        "reference_weight_energy": 946.3122442957888,
+        "normalized_weight_sse": 0.33905668050632326,
+        "projection_output_sse": 10384.640697725763,
+        "reference_projection_output_energy": 30546.438402100808,
+        "normalized_projection_output_sse": 0.33996240612495,
+        "experts": [
+          {
+            "expert_id": 0,
+            "normalized_weight_sse": 0.3238357458096158,
+            "normalized_projection_output_sse": 0.33071104493658215
+          },
+          {
+            "expert_id": 1,
+            "normalized_weight_sse": 0.3398137790100473,
+            "normalized_projection_output_sse": 0.3366057452531517
+          },
+          {
+            "expert_id": 2,
+            "normalized_weight_sse": 0.3426222538119862,
+            "normalized_projection_output_sse": 0.34840373059910906
+          },
+          {
+            "expert_id": 3,
+            "normalized_weight_sse": 0.3429231187808365,
+            "normalized_projection_output_sse": 0.3400380327263977
+          },
+          {
+            "expert_id": 4,
+            "normalized_weight_sse": 0.3397068826798779,
+            "normalized_projection_output_sse": 0.33894929550349573
+          },
+          {
+            "expert_id": 5,
+            "normalized_weight_sse": 0.3350507358923743,
+            "normalized_projection_output_sse": 0.33535071607734057
+          },
+          {
+            "expert_id": 6,
+            "normalized_weight_sse": 0.343730478328623,
+            "normalized_projection_output_sse": 0.34994201067056363
+          },
+          {
+            "expert_id": 7,
+            "normalized_weight_sse": 0.34495054494378286,
+            "normalized_projection_output_sse": 0.3410302680069838
+          }
+        ]
+      },
+      "reference_execution_timing": {
+        "median_seconds": 0.029204999998910353,
+        "samples_seconds": [
+          0.036171199986711144,
+          0.026393600011942908,
+          0.029204999998910353
+        ],
+        "projection_rows": 256,
+        "projection_rows_per_second": 8765.622325271406
+      },
+      "metadata": {
+        "requested_basis_rank": 128,
+        "actual_basis_ranks": [
+          128,
+          128
+        ],
+        "basis_count": 2,
+        "actual_basis_counts": [
+          2,
+          2
+        ],
+        "group_size": 4,
+        "quant_group_size": 64,
+        "steps": 8,
+        "nonlinear": true,
+        "transposed": false,
+        "fit_settings": {
+          "learning_rate": 0.01,
+          "ridge": 0.0001
+        },
+        "group_fit_stats": [
+          {
+            "initial_float_mse": 0.3560338020324707,
+            "best_float_mse": 0.2873901426792145,
+            "initial_encoded_mse": 0.42114733636649515,
+            "trained_encoded_mse": 0.3372987201141839,
+            "encoded_mse": 0.3372987201141839,
+            "selected_trained": true
+          },
+          {
+            "initial_float_mse": 0.3597223460674286,
+            "best_float_mse": 0.2902669906616211,
+            "initial_encoded_mse": 0.4257468652042924,
+            "trained_encoded_mse": 0.3408596526237822,
+            "encoded_mse": 0.3408596526237822,
+            "selected_trained": true
+          }
+        ]
+      }
+    }
+  }
+}

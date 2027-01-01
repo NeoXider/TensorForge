@@ -65,6 +65,8 @@ On 24 new texts with exactly the same INT4 nonexpert weights, the full INT4 base
 
 ## Experiment tools
 
+- [Nonlinear mixed bases](docs/mixture-basis.md): on one real projection bank, two compact bases lowered normalized weight SSE from 0.6142 (shared rank128) to 0.3391 at 940096 bytes vs 313344; INT4 achieved 0.0117 at 1253376 bytes. [Raw slice measurement](results/benchmark_mixture_slice_cpu.json).
+
 - [Tensor archive v1](docs/archive-format.md) supports lossless passthrough, packed INT4 and shared-basis storage with lazy tensor and linear access.
 
 - [Private two-bit residual corrections](docs/residual-method.md) preserve expert identities and are available for the next matched-budget ablation.
