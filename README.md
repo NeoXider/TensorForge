@@ -99,6 +99,8 @@ The published 53.38 GB Nano text-only GGUF uses 28 routed banks. Retaining its e
 
 TensorForge can now retrieve and validate exact MXFP4 byte ranges for selected experts from the pinned official Nano safetensors. Layer 5, experts 0–15, was fetched offline-cache validated at 53,477,376 packed bytes. The local weights are ignored by Git; the [source receipt](results/nano_mxfp4_source_receipt.json) contains only geometry, model revision and hashes. A streamed randomized grouped basis fitter also avoids constructing a full input-width covariance for truncated-rank fits.
 
+An exact streamed expert-axis Gram analysis of those real Nano tensors found mean pairwise cosine similarities of 0.000872 (`w1`) and 0.000823 (`w2`). The shared mean anchor captures about 6.33% of energy, and the leading eight expert-axis directions capture 50.56% and 50.64% respectively. This selected bank exhibits weak full-matrix sharing. [Structural analysis](results/benchmark_nano_structure_cpu.json).
+
 ### Native CPU lookup pilot
 
 For a real TinyMoE down-projection bank, VQ4 uses 0.67 MB versus 1.25 MB for INT4. Both native kernels used one CPU thread. Batch-1 VQ lookup took 0.152 ms per expert versus 0.290 ms for direct packed INT4 (1.92×); at batch 8 the speedup reached 2.97×. The VQ projection matched the decoded weights within 9.0e-7 absolute output error. These timings characterize the portable matrix kernels. [Native and PyTorch projection results](results/benchmark_native_int4_lookup_cpu.json) · [Build instructions](docs/native-lookup.md).

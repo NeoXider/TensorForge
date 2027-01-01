@@ -1,0 +1,106 @@
+# Nano MXFP4 routed-expert slice methodology
+
+## Source and scope
+
+This experiment uses the original packed weights for layer 5, routed experts
+0–15, from Mistral AI's pinned official
+[NemoChonk Nano checkpoint](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview/tree/001e8a39c5a0559a4da5683056bcc5547f0a2a18).
+The two banks are `w1`, shape `[16,4096,768]`, and `w2`, shape
+`[16,768,4096]`. Their combined packed source payload is 53,477,376 bytes.
+The source receipt records each selected logical tensor name, exact range,
+tensor hash, index hash, shard header hash and local archive hash. The
+benchmark validates the existing local receipt and packed tensors, without
+downloading files or loading a language model.
+
+MXFP4 decoding follows the FP4 and shared-scale format described in the
+[OCP Microscaling Formats (MX) specification](https://www.opencompute.org/documents/ocp-microscaling-formats-mx-v1-0-spec-final-pdf#page=10).
+The local decoder interprets E2M1 nibbles with E8M0 scales shared across 32
+values. It decodes the official matrix values into FP32. Every approximation
+is evaluated against those decoded MXFP4 values; the original higher-
+precision prequantization weights are unavailable to this experiment.
+
+## Fixed representations
+
+| Mode | Stored weight representation |
+|---|---|
+| `source_mxfp4` | Original packed MXFP4 values and original scale bytes |
+| `int4_group64` | Per-expert groupwise scalar INT4, group 64 |
+| `shared_random_rank128_g16` | INT4 shared factors, rank 128, one group of 16 experts |
+| `hybrid_vq16_random_rank128_g16` | VQ16 base plus rank-128 shared residual factors |
+| `hybrid_vq8_random_rank128_g16` (optional) | VQ8 base plus rank-128 shared residual factors |
+
+The randomized factor fitter uses rank 128, oversampling 32, one power
+iteration, seed 0, and a 512-row processing chunk. It avoids materializing a
+full input covariance for truncated-rank fits and encodes the resulting
+factors with the ordinary TensorForge INT4 codec. The vector codebook uses
+one stage, 256 FP16 entries, FP16 scale per 64 input values, seed 0, up to
+4,096 sampled blocks, six fitting iterations and a 4,096-block chunk. The
+hybrid fits the vector dictionary on the original decoded weights and the
+shared factors on the residual against the actual stored VQ base.
+
+Both projections are processed separately. One decoded FP32 bank is held
+during its fits and measurements, then released before the next projection.
+The reported payload is the independent unique backing-storage byte count,
+including actual dictionary, index, scale and factor data, cross-checked
+against each codec's `nbytes`. Separate weight files are actually serialized
+and reloaded, and their loaded tensor bytes must match the fitted codec.
+Exact file sizes are summed with their safetensors headers.
+
+## Metrics and measurement
+
+The comparison uses all selected expert IDs and the same seeded Gaussian
+FP32 probe rows per projection. Weight relative SSE is the sum of squared
+weight errors divided by the summed source weight energy. Projection
+relative SSE is the same ratio for 32 synthetic input rows per expert,
+with source decoded matrix products as the reference. Direct compact
+projection is also checked against a reconstruction of its actual stored
+weights. These metrics characterize local matrix error; they do not measure
+language-model intelligence, routing, task accuracy or inference quality.
+
+Reference timing sweeps every expert using the same inputs, one warmup and
+three measured repetitions, with batches of one and eight rows per expert.
+The optional `--batch32` adds 32 rows per expert. Measurements report the
+median complete selected-expert sweep and rows per second using two CPU
+threads. MXFP4 and ordinary INT4 paths decode the selected matrix before
+multiplying. Shared factors execute directly in rank space; the vector
+reference expands selected output-row tiles. There is no model prefill,
+token-by-token generation or routing in this slice test.
+
+An optional explicit `--native-library PATH` supplies a trusted local
+lookup/INT4 library. The native reference uses real INT4 projection for
+the per-expert baseline and both shared factor projections, and adds a
+native vector lookup projection for each hybrid. Its fallback is disabled;
+unsupported or failed calls are recorded as failures. Native timing uses
+one CPU thread and the same inputs. Its workspace fields count maximum
+explicit per-kernel numerical scratch and separate intermediate and returned
+buffer sizes; these are neither measured peak RSS nor whole-model memory.
+Native and two-thread reference rates are reported separately.
+
+## Reproduce
+
+After the selected checkpoint files and manifest have been cached and
+verified locally, from the project checkout:
+
+```powershell
+$env:OMP_NUM_THREADS = '2'
+$env:MKL_NUM_THREADS = '2'
+py -3.13 -B -m benchmarks.benchmark_nano_slice
+```
+
+The default writes a new `results/benchmark_nano_slice_cpu.json`. To include
+VQ8 and the larger batch, add `--include-vq8 --batch32`. Supply
+`--native-library` only for an explicitly trusted existing library. A new
+`--out` JSON path within `results/` is required for subsequent runs.
+The benchmark has no fetch mode or GPU path. It requires at least 5 GiB
+free host RAM at startup, 3 GiB before each fit, and 2 GiB free temporary
+disk for actual serialization. Results are checkpointed after each mode.
+Sampled process RSS includes the original packed weights, one decoded
+projection and temporary fitting/serialization storage.
+
+The report's arithmetic extrapolation uses each measured paired 16-expert
+payload multiplied by 32 groups across 28 main routed layers, then adds
+the unchanged 5,466,821,280-byte text GGUF remainder from the
+[previous header sizing calculation](research.md#text-only-gguf-budget).
+It assumes one independently stored dictionary per group and does not
+include new container metadata. This is a size estimate only; full Nano
+conversion, quality, memory and inference speed must be evaluated separately.
