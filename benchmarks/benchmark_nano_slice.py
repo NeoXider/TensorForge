@@ -1,8 +1,9 @@
 """Offline Nano MXFP4 routed-expert slice comparison on CPU.
 
-The official packed source is decoded one projection bank at a time for
-weight-only fitting and synthetic FP32 projection metrics. No model or router
-is loaded, no actual activations are available, and no network is accessed.
+The default decodes one projection bank at a time. Explicit streamed fitting
+uses bounded source/residual row tiles and one selected expert for reference
+metrics. No model or router is loaded, no actual activations are available,
+and no network is accessed.
 """
 
 from __future__ import annotations
@@ -54,6 +55,8 @@ MODES = ("source_mxfp4", "int4_group64", "shared_random_rank128_g16", "hybrid_vq
 OPTIONAL_MODE = "hybrid_vq8_random_rank128_g16"
 PROBE_SEED = 1701
 PROBE_ROWS = 32
+STREAM_ROW_CHUNK = 128
+STREAM_GUARD_INTERVAL_SECONDS = 1.0
 
 
 def _file_sha256(path):
@@ -73,11 +76,11 @@ def validate_source(w1, w2, manifest):
         raise ValueError("unexpected selected Nano projection geometry or packed bytes")
 
 
-def check_resources(*, starting=False):
+def check_resources(*, starting=False, streamed=False):
     free = base.free_ram_bytes()
-    required = 5 if starting else 3
+    required = (2 if starting else 1.5) if streamed else (5 if starting else 3)
     if free is None or free < required * 2**30:
-        raise RuntimeError(f"at least {required} GiB free host RAM required")
+        raise RuntimeError(f"at least {required:g} GiB free host RAM required")
     if shutil.disk_usage(tempfile.gettempdir()).free < 2 * 2**30:
         raise RuntimeError("at least 2 GiB free temporary disk required")
     return free
@@ -276,13 +279,17 @@ def _metrics(codec, weights, probes, reference_outputs):
             "direct_vs_reconstructed_relative_sse": direct_rel, "per_expert": per_expert}
 
 
-def _measure_native(codec, probes, batches, native, warmup, repeats):
+def _measure_native(codec, probes, batches, native, warmup, repeats, phase_guard=None):
     previous_threads = torch.get_num_threads()
     torch.set_num_threads(1)
     try:
+        if phase_guard is not None:
+            phase_guard()
         errors = []
         max_abs = 0.0
         for idx in range(_codec_shape(codec)[0]):
+            if phase_guard is not None:
+                phase_guard()
             reference = apply(codec, idx, probes)
             actual = native_apply(codec, idx, probes, native)
             errors.append(_sse(actual, reference))
@@ -295,9 +302,13 @@ def _measure_native(codec, probes, batches, native, warmup, repeats):
             raise RuntimeError("native reference relative SSE exceeded tolerance")
         times = {}
         for batch in batches:
+            if phase_guard is not None:
+                phase_guard()
             inputs = probes[:batch]
             entry = _time_sweep(lambda idx, x: native_apply(codec, idx, x, native), inputs,
                                 _codec_shape(codec)[0], warmup, repeats)
+            if phase_guard is not None:
+                phase_guard()
             workspaces = [native_workspace(codec, idx, inputs) for idx in range(_codec_shape(codec)[0])]
             entry["workspace"] = {key: max(value[key] for value in workspaces) for key in workspaces[0]}
             times[str(batch)] = entry
@@ -376,6 +387,273 @@ def benchmark_projection(bank, scratch, *, modes=MODES, batches=(1, 8), warmup=1
     return report
 
 
+class StreamedResourceError(RuntimeError):
+    """Stop streamed fitting when sampled resource headroom is insufficient."""
+
+
+class StreamedResourceMonitor:
+    """Resource checks outside timed sweeps and periodically during source reads."""
+
+    def __init__(self):
+        self.observations = []
+        self.last_checked = None
+
+    def sample(self, *, force=False, starting=False):
+        now = time.monotonic()
+        if (not force and self.last_checked is not None
+                and now - self.last_checked < STREAM_GUARD_INTERVAL_SECONDS):
+            return
+        self.last_checked = now
+        try:
+            free = check_resources(starting=starting, streamed=True)
+        except RuntimeError as exc:
+            self.observations.append((base.free_ram_bytes(), base.rss_bytes()))
+            raise StreamedResourceError(str(exc)) from exc
+        self.observations.append((free, base.rss_bytes()))
+
+    def summary(self, start=0):
+        samples = self.observations[start:]
+        ram = [free for free, _ in samples if free is not None]
+        rss = [value for _, value in samples if value is not None]
+        return {"samples": len(samples), "min_sampled_free_ram_bytes": min(ram, default=None),
+                "max_sampled_combined_rss_bytes": max(rss, default=None)}
+
+
+def guarded_row_source(bank, monitor):
+    from tensorforge.row_source import RowSource, mxfp4_row_source
+
+    original = mxfp4_row_source(bank)
+
+    def reader(expert, start, stop):
+        monitor.sample()
+        return original.read_rows(expert, start, stop)
+
+    return RowSource(original.shape, original.device, reader)
+
+
+def _read_one_expert(rows, expert, row_chunk):
+    """One selected full expert, assembled from bounded source row reads."""
+    _, out, inp = rows.shape
+    weight = torch.empty((out, inp), dtype=torch.float32, device=rows.device)
+    for start in range(0, out, row_chunk):
+        stop = min(start + row_chunk, out)
+        weight[start:stop].copy_(rows.read_rows(expert, start, stop))
+    return weight
+
+
+def fit_streamed_variant(mode, source_bank, rows, *, rank=RANK, group_size=GROUP_SIZE,
+                         row_chunk=STREAM_ROW_CHUNK, monitor=None):
+    from tensorforge.row_source import residual_row_source
+    from tensorforge.streamed_basis import factorize_group_randomized_streamed
+    from tensorforge.streamed_codebook import pack_vector_codebook_streamed
+
+    if mode == "source_mxfp4":
+        return source_bank
+    if mode == "int4_group64":
+        packed = []
+        for idx in range(rows.shape[0]):
+            if monitor is not None:
+                monitor.sample(force=True)
+            weight = _read_one_expert(rows, idx, row_chunk)
+            packed.append(pack_int4(weight, QUANT_GROUP_SIZE))
+            del weight
+        return tuple(packed)
+
+    def factor(row_source):
+        options = {**RANDOMIZED_OPTIONS, "row_chunk": row_chunk}
+        return factorize_group_randomized_streamed(row_source, rank=rank, group_size=group_size, quantize=True,
+                                                    quant_group_size=QUANT_GROUP_SIZE, **options)
+
+    if mode == "shared_random_rank128_g16":
+        return factor(rows)
+    if mode in ("hybrid_vq16_random_rank128_g16", OPTIONAL_MODE):
+        block_size = 8 if mode == OPTIONAL_MODE else 16
+        encoded = pack_vector_codebook_streamed(rows, block_size=block_size, row_chunk=row_chunk, **VQ_OPTIONS)
+        if monitor is not None:
+            monitor.sample(force=True)
+        correction = factor(residual_row_source(rows, encoded))
+        return QuantizedCorrection(encoded, correction, "base-first")
+    raise ValueError("unknown streamed Nano slice mode")
+
+
+def streamed_memory_components(shape, rank, group_size, row_chunk):
+    """Major explicit numerical tensor sizes, with actual codec bytes reported separately."""
+    experts, out, inp = shape
+    members = min(experts, group_size)
+    tile_rows = min(out, row_chunk)
+    actual_rank = min(rank, inp, members * out)
+    width = min(inp, members * out, actual_rank + RANDOMIZED_OPTIONS["oversample"])
+    count = experts * out * inp
+    return {
+        "scope": "explicit major component estimates, not summed peak RSS or allocator bound",
+        "dense_decoded_bank_bytes_avoided": count * 4,
+        "max_single_decoded_expert_bytes": out * inp * 4,
+        "source_fp32_row_tile_bytes": tile_rows * inp * 4,
+        "residual_fp32_row_tile_bytes": tile_rows * inp * 4,
+        "sse_fp64_row_tile_bytes_per_tensor": tile_rows * inp * 8,
+        "reference_outputs_bytes": experts * PROBE_ROWS * out * 4,
+        "probe_tensor_bytes": PROBE_ROWS * inp * 4,
+        "randomized_input_by_width_fp32_bytes_per_matrix": inp * width * 4,
+        "randomized_projected_row_tile_fp32_bytes": tile_rows * width * 4,
+        "randomized_small_gram_fp32_bytes": width * width * 4,
+        "full_width_fallback_covariance_fp32_bytes": inp * inp * 4 if width == inp and actual_rank != inp else 0,
+        "one_expert_coefficient_fp32_bytes": out * actual_rank * 4,
+        "vq16_sample_block_fp32_bytes": min(VQ_OPTIONS["sample_size"], experts * out * ((inp + 15) // 16)) * 16 * 4,
+        "vq16_assignment_block_fp32_bytes": min(VQ_OPTIONS["chunk_size"], experts * out * ((inp + 15) // 16)) * 16 * 4,
+        "vq_assignment_distance_fp32_bytes_upper_estimate": VQ_OPTIONS["chunk_size"] * VQ_OPTIONS["codebook_size"] * 4,
+    }
+
+
+def _streamed_metrics(codec, rows, probes, reference_outputs, row_chunk, monitor):
+    weight_sse, projection_sse, direct_sse = [], [], []
+    per_expert = []
+    direct_max = 0.0
+    for idx in range(rows.shape[0]):
+        monitor.sample(force=True)
+        decoded = expert_weight(codec, idx)
+        reconstructed = F.linear(probes, decoded)
+        tiles = []
+        for start in range(0, rows.shape[1], row_chunk):
+            stop = min(start + row_chunk, rows.shape[1])
+            tiles.append(_sse(decoded[start:stop], rows.read_rows(idx, start, stop)))
+        weight_sse.append((math.fsum(item[0] for item in tiles), math.fsum(item[1] for item in tiles)))
+        # Release the full selected decoded matrix before the direct reference
+        # operator. INT4/MXFP4 direct application may decode it again.
+        del decoded
+        direct = apply(codec, idx, probes)
+        projection_sse.append(_sse(direct, reference_outputs[idx]))
+        direct_sse.append(_sse(direct, reconstructed))
+        maximum = float((direct - reconstructed).abs().max())
+        if not math.isfinite(maximum):
+            raise RuntimeError("nonfinite direct/reconstructed projection")
+        direct_max = max(direct_max, maximum)
+        per_expert.append({"expert_id": idx, "weight_relative_sse": _relative_sse(weight_sse[-1:]),
+                           "projection_relative_sse": _relative_sse(projection_sse[-1:])})
+    direct_rel = _relative_sse(direct_sse)
+    if direct_rel is None or direct_rel > 1e-8:
+        raise RuntimeError("direct projection differs from reconstructed stored weight")
+    return {"weight_relative_sse": _relative_sse(weight_sse),
+            "projection_relative_sse": _relative_sse(projection_sse),
+            "direct_vs_reconstructed_max_abs_error": direct_max,
+            "direct_vs_reconstructed_relative_sse": direct_rel, "per_expert": per_expert}
+
+
+def _streamed_failure(report, phase, exc):
+    description = str(exc) if isinstance(exc, StreamedResourceError) else type(exc).__name__
+    report["failures"].append(f"{phase}: {description}")
+    print(f"{phase}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+
+
+@torch.no_grad()
+def benchmark_projection_streamed(bank, scratch, *, modes=MODES, batches=(1, 8), warmup=1, repeats=3,
+                                  rank=RANK, group_size=GROUP_SIZE, native=None, checkpoint=None,
+                                  row_chunk=STREAM_ROW_CHUNK, monitor=None):
+    """Compare the identical selected packed bank without a dense decoded bank or residual."""
+    if not modes or any(mode not in (*MODES, OPTIONAL_MODE) for mode in modes):
+        raise ValueError("invalid Nano benchmark modes")
+    if not batches or any(type(batch) is not int or not 1 <= batch <= PROBE_ROWS for batch in batches):
+        raise ValueError("invalid batch sizes")
+    if warmup < 0 or repeats < 1 or type(row_chunk) is not int or row_chunk <= 0:
+        raise ValueError("invalid timing settings or row chunk")
+    scratch.mkdir()
+    monitor = monitor if monitor is not None else StreamedResourceMonitor()
+    projection_start = len(monitor.observations)
+    rows = guarded_row_source(bank, monitor)
+    probes = torch.randn(PROBE_ROWS, bank.shape[-1], generator=torch.Generator().manual_seed(PROBE_SEED))
+    digest = hashlib.sha256(memoryview(probes.numpy()).cast("B")).hexdigest()
+    count = math.prod(bank.shape)
+    report = {"shape": list(bank.shape), "source_payload_bytes": bank.nbytes, "logical_weight_count": count,
+              "probe_rows": PROBE_ROWS, "probe_seed": PROBE_SEED, "probe_sha256": digest,
+              "streamed": True, "row_chunk": row_chunk, "explicit_memory_components_bytes":
+                  streamed_memory_components(bank.shape, rank, group_size, row_chunk),
+              "configs": {}, "failures": []}
+
+    def publish():
+        report["resource_samples"] = monitor.summary(projection_start)
+        if checkpoint is not None:
+            checkpoint(report)
+
+    reference_outputs = []
+    decode_seconds = 0.0
+    try:
+        monitor.sample(force=True)
+        for idx in range(rows.shape[0]):
+            monitor.sample(force=True)
+            started = time.perf_counter()
+            weight = _read_one_expert(rows, idx, row_chunk)
+            decode_seconds += time.perf_counter() - started
+            reference_outputs.append(F.linear(probes, weight))
+            del weight
+        monitor.sample(force=True)
+        report["reference_decode_seconds"] = decode_seconds
+    except Exception as exc:
+        _streamed_failure(report, "reference", exc)
+        publish()
+        raise
+
+    for mode in modes:
+        mode_start = len(monitor.observations)
+        codec = None
+        restored = None
+        try:
+            monitor.sample(force=True)
+            start = time.perf_counter()
+            codec = fit_streamed_variant(mode, bank, rows, rank=rank, group_size=group_size,
+                                         row_chunk=row_chunk, monitor=monitor)
+            fit_seconds = time.perf_counter() - start
+            monitor.sample(force=True)
+            if _codec_shape(codec) != bank.shape:
+                raise RuntimeError("codec changed logical projection shape")
+            restored, files = serialize_roundtrip(codec, scratch / mode)
+            payload = payload_bytes(restored)
+            del codec
+            codec = None
+            gc.collect()
+            monitor.sample(force=True)
+            result = {"payload_bytes": payload, "bits_per_weight": 8 * payload / count,
+                      "serialized_files_bytes": files, "serialized_bytes": sum(files.values()),
+                      "fit_seconds": fit_seconds, "roundtrip_exact": True,
+                      "explicit_compact_payload_bytes": payload, "roundtrip_two_codec_payload_bytes": 2 * payload,
+                      **_streamed_metrics(restored, rows, probes, reference_outputs, row_chunk, monitor)}
+            if isinstance(restored, SharedBasis):
+                result["actual_ranks"] = list(restored.ranks)
+            elif isinstance(restored, QuantizedCorrection):
+                result.update(actual_ranks=list(restored.correction.ranks), base_payload_bytes=restored.base.nbytes,
+                              correction_payload_bytes=restored.correction.nbytes)
+            result["reference_timing"] = {}
+            for batch in batches:
+                monitor.sample(force=True)
+                result["reference_timing"][str(batch)] = _time_sweep(
+                    lambda idx, x, selected=restored: apply(selected, idx, x), probes[:batch],
+                    bank.shape[0], warmup, repeats,
+                )
+                monitor.sample(force=True)
+            if native is not None and mode != "source_mxfp4":
+                try:
+                    result["native"] = _measure_native(restored, probes, batches, native, warmup, repeats,
+                                                       phase_guard=lambda: monitor.sample(force=True))
+                except StreamedResourceError:
+                    raise
+                except Exception as exc:
+                    result["native_error"] = type(exc).__name__
+                    _streamed_failure(report, f"{mode} native", exc)
+            monitor.sample(force=True)
+            result["resource_samples"] = monitor.summary(mode_start)
+            result["max_sampled_combined_rss_bytes"] = result["resource_samples"]["max_sampled_combined_rss_bytes"]
+            report["configs"][mode] = result
+            print(mode, "shape", bank.shape, "bytes", payload, "weight SSE", result["weight_relative_sse"], flush=True)
+        except StreamedResourceError as exc:
+            _streamed_failure(report, mode, exc)
+            raise
+        except Exception as exc:
+            _streamed_failure(report, mode, exc)
+        finally:
+            del codec, restored
+            gc.collect()
+            publish()
+    return report
+
+
 def extrapolate(projections):
     common = set(projections["w1"]["configs"]) & set(projections["w2"]["configs"])
     return {
@@ -390,15 +668,38 @@ def extrapolate(projections):
     }
 
 
+def public_streamed_receipt(manifest):
+    """Publish the validated, named/hash-only receipt fields, excluding nested extras."""
+    fields = ("schema", "model_id", "revision", "layer", "expert_ids", "packed_payload_bytes")
+    receipt = {key: manifest[key] for key in fields}
+    for key in ("index", "archive"):
+        receipt[key] = {field: manifest[key][field] for field in ("file", "bytes", "sha256")}
+    receipt["shards"] = {
+        name: {field: item[field] for field in ("file_bytes", "header_bytes_including_prefix", "header_sha256_including_prefix")}
+        for name, item in manifest["shards"].items()
+    }
+    fields = ("key", "expert_id", "matrix", "kind", "shape", "shard", "range_start", "range_end_exclusive", "bytes", "sha256")
+    receipt["tensors"] = [{field: item[field] for field in fields} for item in manifest["tensors"]]
+    return receipt
+
+
 def run(args):
     torch.set_num_threads(2)
     torch.set_num_interop_threads(1)
-    free = check_resources(starting=True)
+    monitor = StreamedResourceMonitor() if args.streamed else None
+    if monitor is None:
+        free = check_resources(starting=True)
+    else:
+        monitor.sample(force=True, starting=True)
+        free = monitor.summary()["min_sampled_free_ram_bytes"]
     w1, w2, manifest = source.load_nano_slice(args.cache_dir)
     validate_source(w1, w2, manifest)
+    if monitor is not None:
+        monitor.sample(force=True)
     report = {
         "schema": 1, "scope": "official packed Nano layer5 expert group reference, weight-only synthetic projections",
-        "source": manifest, "source_manifest_sha256": _file_sha256(args.cache_dir / source.MANIFEST_FILE),
+        "source": public_streamed_receipt(manifest) if monitor is not None else manifest,
+        "source_manifest_sha256": _file_sha256(args.cache_dir / source.MANIFEST_FILE),
         "settings": {"modes": list(MODES) + ([OPTIONAL_MODE] if args.include_vq8 else []), "batches": ([1, 8, 32] if args.batch32 else [1, 8]),
                      "rank": RANK, "group_size": GROUP_SIZE, "quant_group_size": QUANT_GROUP_SIZE,
                      "randomized": RANDOMIZED_OPTIONS, "vq": VQ_OPTIONS, "warmup": 1, "repeats": 3,
@@ -414,6 +715,17 @@ def run(args):
             "The extrapolation is arithmetic only with per-group dictionaries; actual full-model quality and runtime remain unmeasured.",
         ],
     }
+    if monitor is not None:
+        report["scope"] = "official packed Nano layer5 expert group reference, streamed weight-only synthetic projections"
+        report["settings"].update(streamed=True, randomized={**RANDOMIZED_OPTIONS, "row_chunk": STREAM_ROW_CHUNK},
+                                  vq={**VQ_OPTIONS, "row_chunk": STREAM_ROW_CHUNK},
+                                  row_chunk=STREAM_ROW_CHUNK, guard_interval_seconds=STREAM_GUARD_INTERVAL_SECONDS,
+                                  startup_free_ram_bytes=2 * 2**30, phase_free_ram_bytes=int(1.5 * 2**30))
+        report["environment"]["resident_packed_source_bytes"] = w1.nbytes + w2.nbytes
+        report["limitations"][4] = (
+            "Streamed fitting never holds a decoded FP32 bank or residual bank; metric/reference phases use at most one "
+            "selected decoded expert plus row tiles and compact/serialization scratch. RSS/free RAM are sampled, not peak memory."
+        )
     native = None
     if args.native_library is not None:
         library = args.native_library.resolve(strict=True)
@@ -429,19 +741,32 @@ def run(args):
                     report["projections"][name] = value
                     activation._write_report(args.out, report)
 
-                check_resources()
-                projection = benchmark_projection(bank, scratch / name, modes=tuple(report["settings"]["modes"]),
-                                                  batches=tuple(report["settings"]["batches"]), native=native,
-                                                  checkpoint=checkpoint)
+                if monitor is None:
+                    check_resources()
+                    projection = benchmark_projection(bank, scratch / name, modes=tuple(report["settings"]["modes"]),
+                                                      batches=tuple(report["settings"]["batches"]), native=native,
+                                                      checkpoint=checkpoint)
+                else:
+                    monitor.sample(force=True)
+                    projection = benchmark_projection_streamed(
+                        bank, scratch / name, modes=tuple(report["settings"]["modes"]),
+                        batches=tuple(report["settings"]["batches"]), native=native,
+                        checkpoint=checkpoint, monitor=monitor,
+                    )
                 report["projections"][name] = projection
                 report["failures"].extend(f"{name} {failure}" for failure in projection["failures"])
                 activation._write_report(args.out, report)
                 gc.collect()
         report["extrapolation"] = extrapolate(report["projections"])
     except Exception as exc:
-        report["failures"].append(f"{type(exc).__name__}: {exc}")
-        print(report["failures"][-1], file=sys.stderr, flush=True)
+        if monitor is None:
+            report["failures"].append(f"{type(exc).__name__}: {exc}")
+            print(report["failures"][-1], file=sys.stderr, flush=True)
+        else:
+            _streamed_failure(report, "benchmark", exc)
     finally:
+        if monitor is not None:
+            report["streamed_resource_samples"] = monitor.summary()
         activation._write_report(args.out, report)
     print(json.dumps({"out": args.out.name, "failures": report["failures"]}), flush=True)
     return 1 if report["failures"] else 0
@@ -450,11 +775,15 @@ def run(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache-dir", type=Path, default=source.DEFAULT_CACHE)
-    parser.add_argument("--out", type=Path, default=ROOT / "results" / "benchmark_nano_slice_cpu.json")
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--streamed", action="store_true", help="fit from bounded source/residual row tiles instead of decoding a bank")
     parser.add_argument("--native-library", type=Path, help="explicit trusted local native lookup/INT4 library")
     parser.add_argument("--include-vq8", action="store_true", help="add the higher-rate VQ8 hybrid")
     parser.add_argument("--batch32", action="store_true", help="also time batch 32 per expert")
     args = parser.parse_args(argv)
+    if args.out is None:
+        filename = "benchmark_nano_slice_streamed_cpu.json" if args.streamed else "benchmark_nano_slice_cpu.json"
+        args.out = ROOT / "results" / filename
     args.out = args.out.resolve()
     if not args.out.is_relative_to(ROOT / "results") or args.out.suffix != ".json" or args.out.exists():
         parser.error("--out must be a new JSON path inside project results")

@@ -46,6 +46,52 @@ against each codec's `nbytes`. Separate weight files are actually serialized
 and reloaded, and their loaded tensor bytes must match the fitted codec.
 Exact file sizes are summed with their safetensors headers.
 
+## Low-memory streamed fitting
+
+The explicit `--streamed` mode uses exactly the same pinned `w1` and `w2`
+expert IDs and the same compression variants and stored formats. It keeps both
+original packed source banks and decodes each requested row tile from MXFP4
+using `mxfp4_row_source`. The streamed INT4 fit assembles only one selected
+expert at a time. For shared factors the randomized range finder passes over
+row tiles with the same rank 128, group size 16, oversampling 32, one power
+iteration and seed 0. For the hybrid, streamed codebook fitting preserves the
+ordinary global sampled-block and assignment order, and the factor fitter
+reads `source - decoded VQ` directly as a residual row source. Both use a
+128-row chunk in this mode. Different numerical accumulation order can cause
+floating-point differences in fitted factors. The exact compressed geometry
+and on-disk weight sizes are measured independently in both modes.
+
+Neither a full decoded bank nor a full dense residual bank is allocated in
+streamed fitting. A decoded real FP32 bank would contain 201,326,592 bytes,
+while one selected expert contains 12,582,912 bytes. A 128-row source tile is
+393,216 bytes for `w1` and 2,097,152 bytes for `w2`. Reference synthetic
+outputs are computed from one assembled expert at a time; the outputs are
+retained and that selected matrix released. Weight SSE is accumulated in FP64
+row tiles while at most one decoded compact expert is retained. It is released
+before direct codec application, which may decode that expert again as part of
+the unchanged reference timing method.
+
+The report includes the major numerical storage component estimates for
+decoded expert, row/residual/SSE tiles, reference probe outputs, narrow
+randomized basis and Gram matrices, one full private coefficient, VQ sample/
+assignment chunks and maximum distance-table dimensions. It separately records
+actual fitted compact payload and the two compact payloads temporarily present
+when verifying the serialization roundtrip. These explicit component sizes
+describe the intended bounded working set; PyTorch internals, temporary
+operations and allocator overhead still contribute to process memory. Sampled
+minimum free host RAM and maximum RSS are recorded per projection, mode and
+complete run. The report's verified source receipt contains only the named
+public model, tensor, range and hash fields from the authenticated local receipt.
+
+The streamed path monitors available system memory periodically during row
+reads and between all fitting, roundtrip, metric and timing phases. It checks
+between experts in non-timed native equivalence checks. Actual timed expert
+sweeps have no resource polling in their inner loops. A sampled memory-pressure
+failure aborts the remaining modes and preserves completed progress in the
+checkpoint report. The initial resource gate is 2 GiB free host RAM, with a
+1.5 GiB floor before and during processing. Both modes require 2 GiB free on the
+temporary disk. The default dense path keeps its original 5/3 GiB gates.
+
 ## Metrics and measurement
 
 The comparison uses all selected expert IDs and the same seeded Gaussian
@@ -96,6 +142,25 @@ free host RAM at startup, 3 GiB before each fit, and 2 GiB free temporary
 disk for actual serialization. Results are checkpointed after each mode.
 Sampled process RSS includes the original packed weights, one decoded
 projection and temporary fitting/serialization storage.
+
+For the lower-memory streamed fit, with the same four mandatory representations:
+
+```powershell
+py -3.13 -B -m benchmarks.benchmark_nano_slice --streamed --out results/benchmark_nano_slice_streamed_cpu.json
+```
+
+A streamed run may also include the same optional VQ8 and native timing:
+
+```powershell
+py -3.13 -B -m benchmarks.benchmark_nano_slice --streamed --include-vq8 --native-library .cache/native-lookup/Release/tensorforge_native_lookup.dll --out results/benchmark_nano_slice_streamed_native_cpu.json
+```
+
+Use a new report path for each run. Fitting duration may increase because the
+streamed fit makes multiple passes over decoded source or residual tiles. The
+same stored representations use the existing reference/native operators and
+identical seeded probe/selected-expert timings. This is a local matrix-slice
+comparison under bounded fitting memory. Full-model quality, memory and
+inference remain separate measurements.
 
 The report's arithmetic extrapolation uses each measured paired 16-expert
 payload multiplied by 32 groups across 28 main routed layers, then adds

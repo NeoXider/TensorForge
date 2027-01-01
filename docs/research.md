@@ -88,6 +88,10 @@ The near-20 GB hybrid scenario therefore requires both a much lower-rate base an
 
 The user's 53.4 GB baseline matches the published [MXFP4_MOE text GGUF](https://huggingface.co/loom-fun/NemoChonk-Nano-95B-A7B-Preview-GGUF/tree/64d2042e3ac9b91ec9b0db412442d1ec0706d785). Its exact file size is 53,382,550,176 bytes; the converter reports 28 routed banks in the text model and separate MTP (3.53 GB) and vision (3.38 GB) files. Using the verified expert geometry, the 28 main banks account for 47.916 GB of MXFP4 payload. Replacing only these with the VQ16 + rank128 representation gives a calculated text-only payload of about **18.96 GB**, including the unchanged GGUF remainder. Including compressed MTP and unchanged vision gives about 24.64 GB. The latter estimates assume the same logical expert geometry, existing nonexpert contents and negligible new container overhead. Actual Nano quality at that rate remains to be measured.
 
+### Factor orientation and byte allocation
+
+For `g` experts of shape `[out,in]`, input-side shared factors store `r*(in+g*out)` scalars. Output-side shared factors use `r*(out+g*in)` scalars with the same rank and a reversed order of the two projections. With rank 128, groups of 16 and INT4 group size 64, Nano `w1` needs 4,508,672 input-side factor bytes or 1,114,112 output-side bytes; `w2` favors the input side at 1,114,112 bytes. Orienting each projection toward the smaller factor payload gives 2,228,224 factor bytes per paired group. With per-group K256 dictionaries and the unchanged text GGUF remainder, calculated text-only payloads are **15.93 GB** at VQ16/VQ16, **18.75 GB** at VQ8/VQ16 and **21.56 GB** at VQ8/VQ8. This releases capacity for higher-rate codebooks in sensitive projections while preserving rank 128. These are size estimates; output-side approximation quality and end-to-end execution require experiments.
+
 ## Experiment design
 
 1. **Baseline.** Load the same pinned trained checkpoint, run its normal evaluation and verify that the reference adapter is equivalent before transforming its weights.

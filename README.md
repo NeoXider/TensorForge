@@ -103,6 +103,8 @@ TensorForge can now retrieve and validate exact MXFP4 byte ranges for selected e
 
 An exact streamed expert-axis Gram analysis of those real Nano tensors found mean pairwise cosine similarities of 0.000872 (`w1`) and 0.000823 (`w2`). The shared mean anchor captures about 6.33% of energy, and the leading eight expert-axis directions capture 50.56% and 50.64% respectively. This selected bank exhibits weak full-matrix sharing. [Structural analysis](results/benchmark_nano_structure_cpu.json).
 
+The [actual streamed Nano projection comparison](results/benchmark_nano_slice_streamed_cpu.json) reduced the 53.48 MB selected MXFP4 pair to 15.08 MB with VQ16 + rank128 (18.98 GB extrapolated text payload). Relative squared projection error against decoded MXFP4 was about 0.51 and 0.55 on synthetic probes, so fidelity remains inadequate. At batch 1, the native hybrid processed 857 and 506 expert-input rows/s versus 345 and 335 for native INT4. Sampled process RSS stayed below 370 MB during the streamed run. VQ8 + rank128 reached lower error at 21.36 MB per group, corresponding to 24.61 GB of text weights. These are isolated projection measurements using real Nano weights.
+
 ### Native CPU lookup pilot
 
 For a real TinyMoE down-projection bank, VQ4 uses 0.67 MB versus 1.25 MB for INT4. Both native kernels used one CPU thread. Batch-1 VQ lookup took 0.152 ms per expert versus 0.290 ms for direct packed INT4 (1.92×); at batch 8 the speedup reached 2.97×. The VQ projection matched the decoded weights within 9.0e-7 absolute output error. These timings characterize the portable matrix kernels. [Native and PyTorch projection results](results/benchmark_native_int4_lookup_cpu.json) · [Build instructions](docs/native-lookup.md).

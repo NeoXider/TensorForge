@@ -126,3 +126,150 @@ def test_source_selection_extrapolation_resource_and_offline_cli_guards(monkeypa
         bench.main(["--fetch"])
     with pytest.raises(SystemExit):
         bench.main(["--out", str(tmp_path / "outside.json")])
+
+
+@pytest.mark.parametrize("inp,out", [(32, 5), (64, 3)])
+def test_streamed_matches_dense_payload_and_metrics_without_full_bank(tmp_path, monkeypatch, inp, out):
+    from tensorforge import row_source
+
+    monkeypatch.setattr(bench, "check_resources", lambda **_: 6 * 2**30)
+    generator = torch.Generator().manual_seed(7)
+    bank = MXFP4Bank(torch.randint(0, 256, (3, out, inp // 2), generator=generator, dtype=torch.uint8),
+                     torch.randint(123, 128, (3, out, inp // 32), generator=generator, dtype=torch.uint8))
+    modes = (*bench.MODES, bench.OPTIONAL_MODE)
+    dense = bench.benchmark_projection(bank, tmp_path / "dense", modes=modes, batches=(1, 8),
+                                       warmup=0, repeats=2, rank=3, group_size=2)
+    assert not dense["failures"]
+    monkeypatch.setattr(bench, "decode_bank", lambda *_: pytest.fail("streamed path must never decode a full bank"))
+    reads = []
+    original_factory = row_source.mxfp4_row_source
+
+    def spy_factory(value):
+        rows = original_factory(value)
+
+        def read(expert, start, stop):
+            assert 0 < stop - start <= 2
+            reads.append((expert, start, stop))
+            return rows.read_rows(expert, start, stop)
+
+        return row_source.RowSource(rows.shape, rows.device, read)
+
+    monkeypatch.setattr(row_source, "mxfp4_row_source", spy_factory)
+    reports = []
+    streamed = bench.benchmark_projection_streamed(bank, tmp_path / "streamed", modes=modes, batches=(1, 8),
+                                                   warmup=0, repeats=2, rank=3, group_size=2, row_chunk=2,
+                                                   checkpoint=lambda report: reports.append(len(report["configs"])))
+    assert not streamed["failures"] and reads and reports[-1] == len(modes)
+    assert streamed["probe_sha256"] == dense["probe_sha256"]
+    assert streamed["logical_weight_count"] == dense["logical_weight_count"]
+    estimates = streamed["explicit_memory_components_bytes"]
+    assert estimates["dense_decoded_bank_bytes_avoided"] == 3 * out * inp * 4
+    assert estimates["max_single_decoded_expert_bytes"] == out * inp * 4
+    assert estimates["source_fp32_row_tile_bytes"] == min(2, out) * inp * 4
+    assert streamed["resource_samples"]["min_sampled_free_ram_bytes"] == 6 * 2**30
+    for mode in modes:
+        measured, old = streamed["configs"][mode], dense["configs"][mode]
+        assert measured["payload_bytes"] == old["payload_bytes"]
+        assert measured["serialized_bytes"] == old["serialized_bytes"]
+        assert measured["roundtrip_exact"] and measured["resource_samples"]["samples"] > 0
+        assert measured["weight_relative_sse"] == pytest.approx(old["weight_relative_sse"], rel=2e-3, abs=1e-6)
+        assert measured["projection_relative_sse"] == pytest.approx(old["projection_relative_sse"], rel=5e-3, abs=1e-6)
+        assert measured["direct_vs_reconstructed_relative_sse"] <= 1e-8
+        assert set(measured["reference_timing"]) == {"1", "8"}
+        assert all(len(entry["sweep_seconds"]) == 2 for entry in measured["reference_timing"].values())
+
+
+def test_streamed_resource_guards_are_independent_and_abort_checkpoint(tmp_path, monkeypatch):
+    monkeypatch.setattr(bench.shutil, "disk_usage", lambda _: SimpleNamespace(free=3 * 2**30))
+    monkeypatch.setattr(bench.base, "free_ram_bytes", lambda: int(2.1 * 2**30))
+    assert bench.check_resources(starting=True, streamed=True) >= 2 * 2**30
+    with pytest.raises(RuntimeError, match="5 GiB"):
+        bench.check_resources(starting=True)
+    monkeypatch.setattr(bench.base, "free_ram_bytes", lambda: int(1.6 * 2**30))
+    assert bench.check_resources(streamed=True) >= 1.5 * 2**30
+    with pytest.raises(RuntimeError, match="2 GiB"):
+        bench.check_resources(starting=True, streamed=True)
+    monkeypatch.setattr(bench.base, "free_ram_bytes", lambda: int(1.4 * 2**30))
+    with pytest.raises(RuntimeError, match="1.5 GiB"):
+        bench.check_resources(streamed=True)
+    # Fail during the very first mode after reference generation. Stop instead
+    # of attempting any remaining modes, and preserve the resource observation.
+    observations = []
+
+    def resource(**kwargs):
+        observations.append(kwargs)
+        if len(observations) > 7:
+            raise RuntimeError("at least 1.5 GiB free host RAM required")
+        return 2 * 2**30
+
+    monkeypatch.setattr(bench, "check_resources", resource)
+    monkeypatch.setattr(bench.time, "monotonic", lambda: 0.0)
+    reports = []
+    with pytest.raises(bench.StreamedResourceError, match="1.5 GiB"):
+        bench.benchmark_projection_streamed(tiny_bank(), tmp_path / "pressure", modes=bench.MODES,
+                                            warmup=0, repeats=1, rank=3, group_size=2, row_chunk=2,
+                                            checkpoint=lambda report: reports.append(report))
+    assert reports and reports[-1]["failures"]
+    assert reports[-1]["resource_samples"]["min_sampled_free_ram_bytes"] == int(1.4 * 2**30)
+    assert len(observations) == 8
+    assert all(call["streamed"] for call in observations)
+
+
+def test_streamed_native_quality_guard_outside_timing_sweeps(tmp_path, monkeypatch):
+    monkeypatch.setattr(bench, "check_resources", lambda **_: 6 * 2**30)
+    original_guard = bench.StreamedResourceMonitor.sample
+    timed = False
+
+    def guard(self, **kwargs):
+        assert not timed, "resource query inside measured sweep"
+        return original_guard(self, **kwargs)
+
+    monkeypatch.setattr(bench.StreamedResourceMonitor, "sample", guard)
+    original_time = bench._time_sweep
+
+    def time_sweep(*args, **kwargs):
+        nonlocal timed
+        timed = True
+        try:
+            return original_time(*args, **kwargs)
+        finally:
+            timed = False
+
+    monkeypatch.setattr(bench, "_time_sweep", time_sweep)
+
+    class Int4:
+        def apply(self, codec, inputs, *, fallback):
+            assert fallback is False
+            return F.linear(inputs, codec.dequantize(inputs.dtype))
+
+    class Lookup:
+        def apply(self, codec, idx, inputs, *, fallback):
+            assert fallback is False
+            return codec.apply(idx, inputs)
+
+    report = bench.benchmark_projection_streamed(tiny_bank(), tmp_path / "native", modes=("hybrid_vq16_random_rank128_g16",),
+                                                 batches=(1, 8), warmup=0, repeats=1, rank=3, group_size=2,
+                                                 row_chunk=2, native=(Int4(), Lookup()))
+    entry = report["configs"]["hybrid_vq16_random_rank128_g16"]["native"]
+    assert not report["failures"] and entry["threads"] == 1 and not entry["native_fallback"]
+    assert entry["native_vs_reference_relative_sse"] == 0
+    assert set(entry["timing"]) == {"1", "8"}
+
+
+def test_streamed_cli_default_path_and_receipt_allowlist(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(bench, "ROOT", tmp_path)
+    monkeypatch.setattr(bench, "run", lambda args: calls.append(args) or 0)
+    assert bench.main([]) == 0 and not calls[-1].streamed
+    assert calls[-1].out.name == "benchmark_nano_slice_cpu.json"
+    assert bench.main(["--streamed", "--include-vq8"]) == 0 and calls[-1].streamed and calls[-1].include_vq8
+    assert calls[-1].out.name == "benchmark_nano_slice_streamed_cpu.json"
+    item = {key: 1 for key in ("schema", "model_id", "revision", "layer", "expert_ids", "packed_payload_bytes")}
+    item["index"] = item["archive"] = {"file": "public", "bytes": 1, "sha256": "hash", "local_path": "private"}
+    item["shards"] = {"public.safetensors": {"file_bytes": 1, "header_bytes_including_prefix": 1,
+                                               "header_sha256_including_prefix": "hash", "signed_url": "private"}}
+    fields = ("key", "expert_id", "matrix", "kind", "shape", "shard", "range_start", "range_end_exclusive", "bytes", "sha256")
+    item["tensors"] = [{**{key: 1 for key in fields}, "credential": "private"}]
+    receipt = bench.public_streamed_receipt(item)
+    assert "private" not in str(receipt)
+    assert set(receipt["tensors"][0]) == set(fields)

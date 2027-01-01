@@ -391,9 +391,9 @@ def _group_basis(weights: torch.Tensor, rank: int) -> torch.Tensor:
     return vectors[:, -rank:].flip(-1).T.contiguous()
 
 
-def _encode_group_basis(members: torch.Tensor, basis: torch.Tensor, quantize: bool,
-                        quant_group_size: int) -> BasisGroup:
-    """Store a selected basis and refit against its actual encoded values."""
+def _store_basis_and_inverse(basis: torch.Tensor, quantize: bool,
+                             quant_group_size: int) -> tuple[Matrix, torch.Tensor]:
+    """Encode a basis and compute the inverse of its actual decoded values."""
     stored_basis = _store_matrix(basis, quantize, quant_group_size)
     # The pseudoinverse is computed once per group in FP32.
     encoded_basis = _matrix_dtype(stored_basis, torch.float32)
@@ -403,6 +403,13 @@ def _encode_group_basis(members: torch.Tensor, basis: torch.Tensor, quantize: bo
         inverse = torch.cholesky_solve(encoded_basis, chol).T.contiguous()
     else:
         inverse = torch.linalg.pinv(encoded_basis)
+    return stored_basis, inverse
+
+
+def _encode_group_basis(members: torch.Tensor, basis: torch.Tensor, quantize: bool,
+                        quant_group_size: int) -> BasisGroup:
+    """Store a selected basis and refit against its actual encoded values."""
+    stored_basis, inverse = _store_basis_and_inverse(basis, quantize, quant_group_size)
     coefficients = tuple(
         _store_matrix(member.float() @ inverse, quantize, quant_group_size)
         for member in members
