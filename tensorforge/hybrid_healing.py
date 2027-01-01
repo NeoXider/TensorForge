@@ -6,7 +6,9 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from .healing import TrainableSharedBasis
+from .codec import BasisGroup, pack_int4
+from .healing import TrainableSharedBasis, _TrainableGroup, fake_int4
+from .output_basis import OutputQuantizedCorrection, OutputSharedBasis
 from .quantized_correction import QuantizedCorrection
 from .vector_codebook import VectorCodebook, _APPLY_TILE_ELEMENTS, _ceildiv
 
@@ -152,13 +154,92 @@ class TrainableVectorCodebook(nn.Module):
         return result
 
 
+def _verify_canonical_factors(initial, canonical) -> None:
+    # The existing INT4 fake quantizer re-packs decoded master tensors in
+    # forward. A manually constructed pack may be valid but not canonical for
+    # that packer. Reject it instead of changing the initial decoded codec.
+    for original_group, exported_group in zip(initial.groups, canonical.groups, strict=True):
+        for original_matrix, exported_matrix in zip(
+            (original_group.basis, *original_group.coefficients),
+            (exported_group.basis, *exported_group.coefficients), strict=True,
+        ):
+            if not torch.equal(original_matrix.dequantize(), exported_matrix.dequantize()):
+                raise ValueError("initial correction factors are not canonical for exact INT4 healing")
+
+
+class TrainableOutputSharedBasis(nn.Module):
+    """FP32 masters in deployed U[O,r] and C_e[r,I] output orientation."""
+
+    def __init__(self, initial: OutputSharedBasis):
+        super().__init__()
+        if not isinstance(initial, OutputSharedBasis):
+            raise TypeError("initial codec must be OutputSharedBasis")
+        if not initial.quantize:
+            raise ValueError("output basis healing requires existing packed INT4 factors")
+        self.shape = initial.shape
+        self.rank = initial.rank
+        self.group_size = initial.group_size
+        self.quant_group_size = initial.quant_group_size
+        self._payload_bytes = initial.nbytes
+        self.groups = nn.ModuleList(_TrainableGroup(group) for group in initial.groups)
+        _verify_canonical_factors(initial, self.export())
+
+    @property
+    def ranks(self) -> tuple[int, ...]:
+        return tuple(group.basis.shape[1] for group in self.groups)
+
+    @property
+    def nbytes(self) -> int:
+        """Deployment payload bytes; excludes FP32 masters and optimizer state."""
+        return self._payload_bytes
+
+    def _select(self, idx: int) -> tuple[torch.Tensor, torch.Tensor]:
+        if type(idx) is not int or not 0 <= idx < self.shape[0]:
+            raise IndexError("expert index outside the output basis bank")
+        group, member = divmod(idx, self.group_size)
+        return self.groups[group].basis, self.groups[group].coefficients[member]
+
+    def forward(self, idx: int, x: torch.Tensor) -> torch.Tensor:
+        if not isinstance(x, torch.Tensor) or not x.is_floating_point() or x.ndim == 0:
+            raise ValueError("input must be a nonempty floating-point tensor")
+        if x.numel() == 0 or x.shape[-1] != self.shape[-1] or not torch.isfinite(x).all().item():
+            raise ValueError("input must be finite, nonempty and match encoded input dimension")
+        basis, coefficient = self._select(idx)
+        if x.device != basis.device or x.device != coefficient.device:
+            raise ValueError("move the trainable output basis and inputs to the same device")
+        quantized_basis = fake_int4(basis, self.quant_group_size).to(x.dtype)
+        quantized_coefficient = fake_int4(coefficient, self.quant_group_size).to(x.dtype)
+        result = F.linear(F.linear(x, quantized_coefficient), quantized_basis)
+        if not torch.isfinite(result).all().item():
+            raise ValueError("nonfinite output basis projection")
+        return result
+
+    def apply(self, idx, x=None):
+        """Project one expert, or preserve nn.Module.apply(fn) traversal."""
+        if callable(idx) and x is None:
+            return super().apply(idx)
+        return self.forward(idx, x)
+
+    @torch.no_grad()
+    def export(self) -> OutputSharedBasis:
+        groups = tuple(
+            BasisGroup(pack_int4(group.basis, self.quant_group_size),
+                       tuple(pack_int4(c, self.quant_group_size) for c in group.coefficients))
+            for group in self.groups
+        )
+        result = OutputSharedBasis(self.shape, self.rank, self.group_size, True, self.quant_group_size, groups)
+        if result.nbytes != self.nbytes:
+            raise RuntimeError("output basis healing changed deployment payload bytes")
+        return result
+
 class TrainableQuantizedCorrection(nn.Module):
     """Quantization-aware vector and shared-factor recovery at fixed payload size."""
 
-    def __init__(self, initial: QuantizedCorrection, *, train_scales: bool = True, train_factors: bool = True):
+    def __init__(self, initial: QuantizedCorrection | OutputQuantizedCorrection, *,
+                 train_scales: bool = True, train_factors: bool = True):
         super().__init__()
-        if not isinstance(initial, QuantizedCorrection):
-            raise TypeError("initial codec must be QuantizedCorrection")
+        if not isinstance(initial, (QuantizedCorrection, OutputQuantizedCorrection)):
+            raise TypeError("initial codec must be QuantizedCorrection or OutputQuantizedCorrection")
         if type(train_factors) is not bool:
             raise ValueError("train_factors must be boolean")
         if not initial.correction.quantize:
@@ -167,18 +248,12 @@ class TrainableQuantizedCorrection(nn.Module):
         self.order = initial.order
         self._payload_bytes = initial.nbytes
         self.base = TrainableVectorCodebook(initial.base, train_scales=train_scales)
-        self.correction = TrainableSharedBasis(initial.correction)
-        canonical = self.correction.export()
-        # TrainableSharedBasis uses the existing INT4 packer in forward. A
-        # manually constructed pack may be valid but not canonical for that
-        # packer; reject it rather than changing the decoded initial codec.
-        for original_group, exported_group in zip(initial.correction.groups, canonical.groups, strict=True):
-            for original_matrix, exported_matrix in zip(
-                (original_group.basis, *original_group.coefficients),
-                (exported_group.basis, *exported_group.coefficients), strict=True,
-            ):
-                if not torch.equal(original_matrix.dequantize(), exported_matrix.dequantize()):
-                    raise ValueError("initial correction factors are not canonical for exact INT4 healing")
+        self._output_oriented = isinstance(initial, OutputQuantizedCorrection)
+        if self._output_oriented:
+            self.correction = TrainableOutputSharedBasis(initial.correction)
+        else:
+            self.correction = TrainableSharedBasis(initial.correction)
+            _verify_canonical_factors(initial.correction, self.correction.export())
         self.correction.requires_grad_(train_factors)
 
     @property
@@ -199,8 +274,9 @@ class TrainableQuantizedCorrection(nn.Module):
         return self.forward(idx, x)
 
     @torch.no_grad()
-    def export(self) -> QuantizedCorrection:
-        result = QuantizedCorrection(self.base.export(), self.correction.export(), self.order)
+    def export(self) -> QuantizedCorrection | OutputQuantizedCorrection:
+        result_type = OutputQuantizedCorrection if self._output_oriented else QuantizedCorrection
+        result = result_type(self.base.export(), self.correction.export(), self.order)
         if result.nbytes != self.nbytes:
             raise RuntimeError("hybrid healing changed deployment payload bytes")
         return result

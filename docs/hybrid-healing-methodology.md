@@ -146,6 +146,68 @@ paths are refused. The local report is updated as baseline and packed
 comparisons finish, initial feedback banks fit and each 16-step training
 interval completes.
 
+## Mixed input/output factor recovery
+
+The oriented initialization study retains the same optimizer, teacher,
+fixed code indices and nonexpert policy. It starts from an already packed
+mixed rank-128 hybrid fitted on train activations. The supported uniform
+choices are:
+
+| Initial codec | Gate/up VQ and correction | Down VQ and correction |
+|---|---|---|
+| `oriented-vq8-vq16` | VQ8, output-side factors | VQ16, input-side factors |
+| `oriented-vq16-vq8` | VQ16, output-side factors | VQ8, input-side factors |
+| `oriented-vq8-vq8` | VQ8, output-side factors | VQ8, input-side factors |
+
+For output factors the shared basis is `U[out,rank]` and the private factor
+is `C_e[rank,in]`. Fake-quantized training and packed export preserve
+`U C_e`; input-side expert factors retain their original orientation. The
+initial report records each layer and projection, block size, actual ranks,
+factor layouts and payload bytes. Export checks include codec type and
+orientation, factor shapes, ranks, actual payload bytes, fixed uint8 code
+index hash and full resident/serialized byte parity. Nonexpert content stays
+fixed. Initial fake/export and final fake/export logits are compared on the
+same train probe.
+
+An explicit `--train-steps 256` extends only an oriented or adaptive study.
+Each of the eight train partitions contributes 32 distinct 32-token update
+windows at offsets 1024 through 2016, in the same interleaved order. The
+first 128 update windows have exactly the legacy update-token hash, and the
+full 256-window token hash is pinned separately before the model is loaded.
+The 128-step schedule remains the default. Both reuse the authenticated
+8,192-token calibration corpus and capture original FP32 teacher targets
+before packing nonexperts. The new validation windows start at 2312 and
+2440 in each of four official validation partitions, after the offsets
+through 2311 previously measured. Their token hash is pinned and they
+contribute 1,024 scored targets. The official test split is never read.
+
+```powershell
+py -3.13 -B -m benchmarks.benchmark_hybrid_healing --initial oriented-vq8-vq16 --train-steps 256 --stream-teacher --out results/benchmark_hybrid_healing_oriented_256_cpu.json
+```
+
+An adaptive study instead supplies an explicit completed allocation report
+for the same pinned model. The report must contain ten ordered oriented
+layer modes, a measured expert budget and selected/full-model payload bytes,
+and the exact selected code-index and nonexpert content SHA-256 digests.
+The benchmark refits each prescribed layer using the same oriented fitting
+procedure and verifies all selected resident bytes and hashes before
+measuring the initial adaptive hybrid on the new validation windows. No
+allocation decision is made from the new validation set. The result stores
+the allocation receipt's SHA-256, selected layer modes and verified numbers,
+without a local file path or corpus content.
+
+```powershell
+py -3.13 -B -m benchmarks.benchmark_hybrid_healing --initial adaptive --allocation-report results/benchmark_adaptive_oriented_cpu.json --train-steps 256 --stream-teacher --out results/benchmark_hybrid_healing_adaptive_256_cpu.json
+```
+
+The two-step choices and distinct validation positions are predeclared.
+For 256 updates the original FP32 train targets occupy roughly 1.05 GB
+before file headers, so `--stream-teacher` is useful on memory-constrained
+hosts. The existing resource guards, CPU reference timing and optional
+explicit CUDA-training mode remain unchanged. The reported initial and
+final quality metrics are exploratory; fixed-byte recovery on real Nano
+has not been established by this TinyMoE protocol.
+
 The prior 128-step factor-only QAT fit took approximately 94 seconds on the
 same reference CPU. This hybrid experiment additionally learns shared
 codewords and per-group scales and propagates through the packed nonexpert

@@ -1,8 +1,8 @@
-"""Offline fixed-byte QAT recovery of VQ16 + rank-128 TinyMoE experts.
+"""Offline fixed-byte QAT recovery of VQ + rank-128 TinyMoE experts.
 
 FP32 teacher logits are captured before packing nonexperts. The selected
 initial hybrid, frozen original router/backbone, and fixed code indices are
-preserved through 128 predeclared train updates. Only ordinary packed exports
+preserved through predeclared train updates. Only packed codec exports
 are measured on the new official validation targets.
 """
 from __future__ import annotations
@@ -29,22 +29,34 @@ from benchmarks import benchmark_feedback_full_weight as feedback
 from benchmarks import benchmark_full_weight as full
 from benchmarks import benchmark_healing as healing
 from benchmarks import benchmark_healing_extended as extended
+from benchmarks import benchmark_oriented_full_weight as oriented
 from benchmarks import benchmark_real as base
 from benchmarks import benchmark_vector_correction as vector
 from benchmarks import benchmark_vector_full_weight as previous
 from benchmarks import benchmark_wikitext as wiki
 from tensorforge.hybrid_healing import TrainableQuantizedCorrection
+from tensorforge.embedding import unique_storage_nbytes
+from tensorforge.output_basis import OutputQuantizedCorrection
 from tensorforge.quantized_correction import QuantizedCorrection
 
 ROOT = Path(__file__).resolve().parents[1]
-INITIAL_MODES = {"ordinary": feedback.D16_MODE, "feedback-r0": "feedback_vq16_r0", "feedback-r1": "feedback_vq16_r1"}
+LEGACY_INITIAL_MODES = {"ordinary": feedback.D16_MODE, "feedback-r0": "feedback_vq16_r0", "feedback-r1": "feedback_vq16_r1"}
+ORIENTED_INITIAL_MODES = {"oriented-vq8-vq16": "oriented_vq8_vq16", "oriented-vq16-vq8": "oriented_vq16_vq8",
+                          "oriented-vq8-vq8": "oriented_vq8_vq8"}
+INITIAL_MODES = {**LEGACY_INITIAL_MODES, **ORIENTED_INITIAL_MODES, "adaptive": None}
+ORIENTATION_STUDIES = (*ORIENTED_INITIAL_MODES, "adaptive")
+ADAPTIVE_LAYERS = 10
 TRAIN_PARTITIONS = 8
 TRAIN_START = 1024
 TRAIN_WINDOW = 32
 UPDATES_PER_PARTITION = 16
 TRAIN_STEPS = TRAIN_PARTITIONS * UPDATES_PER_PARTITION
+EXTENDED_TRAIN_STEPS = 256
 VALIDATION_PARTITIONS = 4
 VALIDATION_START = 1798
+ORIENTED_VALIDATION_START = 2312
+EXTENDED_UPDATE_SHA256 = "3ad31106ff4e4033deca13d366af4305673453ffcf4e3e9ad9e093e57583f90f"
+ORIENTED_VALIDATION_SHA256 = "217872fb5f835fca8ef9132d688092f415ddecba6b6551e0a67c2cadf2f9671b"
 VALIDATION_TARGETS = 128
 VALIDATION_WINDOWS_PER_PARTITION = 2
 THREADS = 2
@@ -58,17 +70,23 @@ TRAINING_FREE_MIN = 2**30
 CUDA_TRAINING_FREE_MIN = 6 * 2**30
 
 
-def select_corpus(train_rows, validation_rows, tokenizer):
+def select_corpus(train_rows, validation_rows, tokenizer, *, train_steps=TRAIN_STEPS, orientation_study=False):
+    if type(train_steps) is not int or train_steps not in (TRAIN_STEPS, EXTENDED_TRAIN_STEPS):
+        raise ValueError("unsupported fixed training schedule")
+    if train_steps != TRAIN_STEPS and not orientation_study:
+        raise ValueError("extended steps require an orientation or adaptive study")
+    windows_per_partition = train_steps // TRAIN_PARTITIONS
+    validation_start = ORIENTED_VALIDATION_START if orientation_study else VALIDATION_START
     calibration = wiki.windows_from_rows(train_rows, tokenizer, "train")
     update_groups = extended._partition_windows(train_rows, tokenizer, TRAIN_PARTITIONS, TRAIN_START,
-                                                TRAIN_WINDOW, TRAIN_WINDOW, UPDATES_PER_PARTITION)
-    validation_groups = extended._partition_windows(validation_rows, tokenizer, VALIDATION_PARTITIONS, VALIDATION_START,
+                                                TRAIN_WINDOW, TRAIN_WINDOW, windows_per_partition)
+    validation_groups = extended._partition_windows(validation_rows, tokenizer, VALIDATION_PARTITIONS, validation_start,
                                                     VALIDATION_TARGETS + 1, VALIDATION_TARGETS, VALIDATION_WINDOWS_PER_PARTITION)
-    updates = [update_groups[part][index] for index in range(UPDATES_PER_PARTITION) for part in range(TRAIN_PARTITIONS)]
+    updates = [update_groups[part][index] for index in range(windows_per_partition) for part in range(TRAIN_PARTITIONS)]
     validation = [window for group in validation_groups for window in group]
     update_positions = [(part, TRAIN_START + index * TRAIN_WINDOW)
-                        for index in range(UPDATES_PER_PARTITION) for part in range(TRAIN_PARTITIONS)]
-    validation_positions = [(part, VALIDATION_START + index * VALIDATION_TARGETS)
+                        for index in range(windows_per_partition) for part in range(TRAIN_PARTITIONS)]
+    validation_positions = [(part, validation_start + index * VALIDATION_TARGETS)
                             for part in range(VALIDATION_PARTITIONS) for index in range(VALIDATION_WINDOWS_PER_PARTITION)]
     update_meta = healing._window_metadata(updates, update_positions, "train")
     evaluation_meta = healing._window_metadata(validation, validation_positions, "validation")
@@ -77,15 +95,28 @@ def select_corpus(train_rows, validation_rows, tokenizer):
     evaluation_meta["row_partition_bounds"] = [(part * len(validation_rows) // VALIDATION_PARTITIONS,
                                                 (part + 1) * len(validation_rows) // VALIDATION_PARTITIONS)
                                                for part in range(VALIDATION_PARTITIONS)]
-    if (calibration.input_tokens != 8192 or len(updates) != TRAIN_STEPS or update_meta["input_tokens"] != 4096
+    if (calibration.input_tokens != 8192 or len(updates) != train_steps or update_meta["input_tokens"] != train_steps * TRAIN_WINDOW
             or evaluation_meta["prediction_targets"] != 1024):
         raise ValueError("unexpected fixed WikiText calibration/update/validation token counts")
+    if orientation_study:
+        prefix = healing._window_metadata(updates[:TRAIN_STEPS], update_positions[:TRAIN_STEPS], "train")
+        update_meta["prefix_128_window_ids_sha256"] = prefix["window_ids_sha256"]
     return calibration, updates, validation, update_meta, evaluation_meta
 
 
-def load_corpus(tokenizer, cache_dir):
+def load_corpus(tokenizer, cache_dir, *, train_steps=TRAIN_STEPS, orientation_study=False):
     return select_corpus(extended._read_rows("train", cache_dir),
-                         extended._read_rows("validation", cache_dir), tokenizer)
+                         extended._read_rows("validation", cache_dir), tokenizer,
+                         train_steps=train_steps, orientation_study=orientation_study)
+
+
+def verify_corpus_hashes(calibration, updates, validation, *, train_steps, orientation_study):
+    expected_update = extended.UPDATE_SHA256 if train_steps == TRAIN_STEPS else EXTENDED_UPDATE_SHA256
+    if calibration.token_sha256 != extended.CALIBRATION_SHA256 or updates["window_ids_sha256"] != expected_update:
+        raise ValueError("pinned train calibration or fixed update token hashes changed")
+    if orientation_study and (updates.get("prefix_128_window_ids_sha256") != extended.UPDATE_SHA256
+                              or validation["window_ids_sha256"] != ORIENTED_VALIDATION_SHA256):
+        raise ValueError("pinned 128-update prefix or new validation token hash changed")
 
 
 def build_trainable(initial):
@@ -118,14 +149,17 @@ def code_index_sha256(compacts):
     return digest.hexdigest()
 
 
-def _geometry(codec: QuantizedCorrection):
-    if not isinstance(codec, QuantizedCorrection):
-        raise TypeError("expected ordinary packed hybrid codec")
+def _geometry(codec: QuantizedCorrection | OutputQuantizedCorrection):
+    if not isinstance(codec, (QuantizedCorrection, OutputQuantizedCorrection)):
+        raise TypeError("expected packed input/output hybrid codec")
     vq, factors = codec.base, codec.correction
-    return (codec.shape, codec.order, codec.nbytes,
+    orientation = "output" if isinstance(codec, OutputQuantizedCorrection) else "input"
+    layouts = tuple((tuple(group.basis.shape), tuple(tuple(c.shape) for c in group.coefficients))
+                    for group in factors.groups)
+    return (orientation, type(codec).__name__, type(factors).__name__, codec.shape, codec.order, codec.nbytes,
             vq.shape, vq.block_size, vq.scale_group_size, vq.codebook_size, vq.stages,
             factors.shape, factors.rank, factors.group_size, factors.quant_group_size,
-            factors.quantize, factors.ranks)
+            factors.quantize, factors.ranks, layouts)
 
 
 def verify_fixed_format(initial, exported):
@@ -154,6 +188,71 @@ def verify_size_parity(initial_entry, exported_entry):
         raise RuntimeError("hybrid train/export changed resident, serialized or nonexpert bytes")
     return {"matched_payload_and_serialized_bytes": True, "matched_nonexpert_content": same_nonexperts,
             "initial_bytes": initial, "exported_bytes": exported}
+
+
+def load_allocation_report(path):
+    """Consume only a completed pinned adaptive selection receipt, without validation-based selection."""
+    raw = Path(path).read_bytes()
+    report = json.loads(raw)
+    model = report.get("model") if isinstance(report, dict) else None
+    if (not isinstance(report, dict) or type(report.get("schema")) is not int or report["schema"] != 1
+            or not isinstance(model, dict) or model.get("id") != base.MODEL_ID or model.get("revision") != base.PINNED_REVISION
+            or report.get("completed") is not True or report.get("failures") != []):
+        raise ValueError("a completed failure-free allocation report for the pinned model is required")
+    allocation, configs = report.get("selected_allocation"), report.get("configs")
+    if not isinstance(allocation, dict) or not isinstance(configs, dict):
+        raise ValueError("allocation report lacks the fixed selected plan and measured configurations")
+    selected, uniform = configs.get("adaptive_oriented"), configs.get("uniform_oriented_vq8_vq16")
+    modes = allocation.get("layer_modes")
+    if not isinstance(modes, list) or len(modes) != ADAPTIVE_LAYERS or any(
+            not isinstance(mode, str) or mode not in oriented.ORIENTED_MODES for mode in modes):
+        raise ValueError("allocation must contain exactly ten ordered oriented layer modes")
+    if not isinstance(selected, dict) or not isinstance(uniform, dict):
+        raise ValueError("allocation report is missing the selected and uniform controls")
+    budget = allocation.get("expert_budget_bytes")
+    expert = allocation.get("selected_expert_payload_bytes")
+    total = allocation.get("full_model_payload_bytes")
+    if (any(type(value) is not int or value <= 0 for value in (budget, expert, total))
+            or expert > budget or expert >= total
+            or uniform.get("expert_payload_bytes_independent") != budget
+            or selected.get("expert_payload_bytes_independent") != expert
+            or selected.get("full_model_payload_bytes") != total):
+        raise ValueError("allocation budget or measured payload bytes do not match")
+    code_hash, nonexpert_hash = allocation.get("code_indices_sha256"), allocation.get("nonexpert_content_sha256")
+    for digest in (code_hash, nonexpert_hash):
+        if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+            raise ValueError("allocation receipt must include exact code and nonexpert SHA256 digests")
+    if (selected.get("nonexpert_content_sha256") != nonexpert_hash
+            or uniform.get("nonexpert_content_sha256") != nonexpert_hash):
+        raise ValueError("allocation nonexpert digest differs from its measured controls")
+    return {"report_sha256": hashlib.sha256(raw).hexdigest(), "layer_modes": modes,
+            "expert_budget_bytes": budget, "selected_expert_payload_bytes": expert,
+            "full_model_payload_bytes": total, "code_indices_sha256": code_hash,
+            "nonexpert_content_sha256": nonexpert_hash}
+
+
+def verify_allocation_refit(receipt, model, originals, compacts, nonexperts, snapshot):
+    banks = hybrid_banks(compacts)
+    expert_bytes = unique_storage_nbytes(tensor for codec in banks for tensor in vector._codec_tensors(codec))
+    payload = previous.complete_payload(model, originals, compacts, nonexperts["weight_storage_bytes"], expert_bytes)
+    code_hash = code_index_sha256(compacts)
+    if (expert_bytes != sum(codec.nbytes for codec in banks)
+            or expert_bytes != receipt["selected_expert_payload_bytes"] or payload != receipt["full_model_payload_bytes"]
+            or code_hash != receipt["code_indices_sha256"] or snapshot[1] != receipt["nonexpert_content_sha256"]):
+        raise RuntimeError("re-fitted adaptive initial payload or code/nonexpert digest differs from allocation receipt")
+    return {"expert_payload_bytes": expert_bytes, "full_model_payload_bytes": payload,
+            "code_indices_sha256": code_hash, "nonexpert_content_sha256": snapshot[1], "matched_receipt": True}
+
+
+def initial_mode_settings(initial, allocation=None):
+    if initial == "adaptive":
+        if allocation is None:
+            raise ValueError("adaptive initialization requires an explicit allocation receipt")
+        return {"kind": "adaptive_oriented_hybrid", "layer_modes": allocation["layer_modes"],
+                "mode_settings": {mode: oriented.mode_settings(mode) for mode in dict.fromkeys(allocation["layer_modes"])}}
+    if initial in ORIENTED_INITIAL_MODES:
+        return oriented.mode_settings(ORIENTED_INITIAL_MODES[initial])
+    return feedback.mode_settings(LEGACY_INITIAL_MODES[initial])
 
 
 def optimizer_groups(model, trainables):
@@ -465,6 +564,12 @@ def _run(args, teacher_storage):
     torch.set_num_threads(THREADS)
     torch.set_num_interop_threads(1)
     torch.manual_seed(1701)
+    orientation_study = args.initial in ORIENTATION_STUDIES
+    train_steps = getattr(args, "train_steps", TRAIN_STEPS)
+    allocation_path = getattr(args, "allocation_report", None)
+    if (args.initial == "adaptive") != (allocation_path is not None):
+        raise ValueError("only adaptive initialization requires an explicit allocation report")
+    allocation = load_allocation_report(allocation_path) if allocation_path is not None else None
     free = previous.check_resources()
     train_device, train_device_preflight = preflight_train_device(args.train_device)
     if shutil.disk_usage(ROOT).free < 2 * 2**30:
@@ -474,9 +579,10 @@ def _run(args, teacher_storage):
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     tokenizer = AutoTokenizer.from_pretrained(snapshot, local_files_only=True, trust_remote_code=False)
-    calibration, updates, validation, update_metadata, evaluation = load_corpus(tokenizer, args.cache_dir)
-    if calibration.token_sha256 != extended.CALIBRATION_SHA256 or update_metadata["window_ids_sha256"] != extended.UPDATE_SHA256:
-        raise ValueError("pinned train calibration or fixed update token hashes changed")
+    calibration, updates, validation, update_metadata, evaluation = load_corpus(
+        tokenizer, args.cache_dir, train_steps=train_steps, orientation_study=orientation_study,
+    )
+    verify_corpus_hashes(calibration, update_metadata, evaluation, train_steps=train_steps, orientation_study=orientation_study)
     model = AutoModelForCausalLM.from_pretrained(snapshot, local_files_only=True, trust_remote_code=False,
                                                use_safetensors=True, dtype=torch.float32).to("cpu").eval()
     model.requires_grad_(False)
@@ -484,6 +590,10 @@ def _run(args, teacher_storage):
         raise ValueError(f"pinned model config mismatch: {issues}")
     slots = [base.get_moe(layer) for layer in model.model.layers]
     originals = [slot.experts for slot in slots]
+    if orientation_study:
+        layer_modes = allocation["layer_modes"] if allocation is not None else [ORIENTED_INITIAL_MODES[args.initial]] * len(originals)
+        if len(layer_modes) != len(originals):
+            raise RuntimeError("initial oriented plan does not match the loaded layer count")
     original_nonexperts = full.nonexpert_accounting(model, originals)
     original_serialized = full.serialize_nonexperts(model, originals)
     original_snapshot = previous.nonexpert_snapshot(model, originals)
@@ -508,8 +618,8 @@ def _run(args, teacher_storage):
                     "artifacts": {name: wiki.ARTIFACTS[name].sha256 for name in ("train", "validation")}},
         "data": {"calibration": {"split": "train", **calibration.metadata()}, "updates": update_metadata,
                  "evaluation": evaluation, "position_definition": "partition index and token offset within its own stream"},
-        "settings": {"selected_initial": args.initial, "initial_mode": feedback.mode_settings(INITIAL_MODES[args.initial]),
-                     "teacher": "original FP32 before packing nonexperts", "train_steps": TRAIN_STEPS,
+        "settings": {"selected_initial": args.initial, "initial_mode": initial_mode_settings(args.initial, allocation),
+                     "teacher": "original FP32 before packing nonexperts", "train_steps": train_steps,
                      "stream_teacher": args.stream_teacher,
                      "optimizer": "Adam", "learning_rates": LEARNING_RATES, "calibration_cap": wiki.CAP,
                      "reservoir_seed": 1701, "threads": THREADS, "warmup": WARMUP, "repeats": REPEATS,
@@ -533,6 +643,13 @@ def _run(args, teacher_storage):
             "Speed is eager CPU reference with true four cached decode steps excluding initial prefill, no fused-kernel inference claim.",
         ],
     }
+    if orientation_study:
+        report["scope"] = "exploratory fixed-byte mixed-orientation hybrid QAT recovery on new official validation offsets"
+        report["settings"]["orientation_study"] = True
+        report["settings"]["selected_layer_modes"] = layer_modes
+        report["limitations"][0] = "Fixed train-only schedule and new official validation offsets (2312,2440); no test data access in this study."
+        if allocation is not None:
+            report["allocation_receipt"] = allocation
 
     def swap(modules):
         for slot, module in zip(slots, modules, strict=True):
@@ -590,6 +707,8 @@ def _run(args, teacher_storage):
         packed_nonexperts = full.nonexpert_accounting(model, originals)
         packed_serialized = full.serialize_nonexperts(model, originals)
         packed_snapshot = previous.nonexpert_snapshot(model, originals)
+        if allocation is not None and packed_snapshot[1] != allocation["nonexpert_content_sha256"]:
+            raise RuntimeError("packed nonexpert digest differs from adaptive allocation receipt")
         report["fixed_nonexperts"] = {**packed_nonexperts, "serialized_weight_files_bytes": packed_serialized,
                                       "content_sha256": packed_snapshot[1]}
         started = time.perf_counter()
@@ -609,6 +728,7 @@ def _run(args, teacher_storage):
         previous.verify_nonexperts(model, originals, packed_nonexperts, packed_snapshot)
         initial = []
         diagnostics_records = []
+        layout_records = []
         fit_seconds = 0.0
         for layer, (original, capture) in enumerate(zip(originals, captures, strict=True)):
             def checkpoint_bank(record, index=layer):
@@ -618,12 +738,29 @@ def _run(args, teacher_storage):
                 print("initial fit layer", index, record["projection"], "seconds", round(record["fit_seconds"], 2), flush=True)
 
             started = time.perf_counter()
-            compact, diagnostics = feedback.build_variant(INITIAL_MODES[args.initial], original, capture, on_bank=checkpoint_bank)
-            fit_seconds += (sum(record["fit_seconds"] for record in diagnostics)
-                            if diagnostics else time.perf_counter() - started)
+            if orientation_study:
+                selected_mode = layer_modes[layer]
+                compact, layout = oriented.build_variant(selected_mode, original, capture)
+                fit_seconds += time.perf_counter() - started
+                layout_records.extend({"layer": layer, "selected_mode": selected_mode, **record} for record in layout)
+                report["initial_oriented_layout"] = oriented.summarize_layouts(layout_records, 2 * len(originals))
+                activation._write_report(args.out, report)
+                print("initial oriented fit layer", layer, selected_mode, flush=True)
+            else:
+                compact, diagnostics = feedback.build_variant(LEGACY_INITIAL_MODES[args.initial], original, capture, on_bank=checkpoint_bank)
+                fit_seconds += (sum(record["fit_seconds"] for record in diagnostics)
+                                if diagnostics else time.perf_counter() - started)
             initial.append(compact)
         del captures
         gc.collect()
+        if orientation_study:
+            if not report["initial_oriented_layout"]["complete"]:
+                raise RuntimeError("oriented initial layout is missing projection records")
+            if allocation is not None:
+                report["adaptive_refit_verification"] = verify_allocation_refit(
+                    allocation, model, originals, initial, packed_nonexperts, packed_snapshot,
+                )
+            activation._write_report(args.out, report)
         swap(initial)
         initial_entry = measure("hybrid_initial", initial, packed_nonexperts, packed_serialized, packed_snapshot, fit_seconds)
         initial_logits = healing.teacher_logits(model, [equivalence_probe])[0]
@@ -664,7 +801,8 @@ def _run(args, teacher_storage):
                 report["training_device_migration"]["cuda_nonexpert_sha256"] = training_snapshot[1]
                 activation._write_report(args.out, report)
             started = time.perf_counter()
-            report["training"] = train_fixed(model, trainables, updates, teacher_updates, progress=progress, device=train_device)
+            report["training"] = train_fixed(model, trainables, updates, teacher_updates, expected_steps=train_steps,
+                                             progress=progress, device=train_device)
             report["training"]["including_fixed_train_probes_seconds"] = time.perf_counter() - started
             report["training"]["teacher_target_file_io_included_in_update_and_probe_seconds"] = args.stream_teacher
             if previous.nonexpert_snapshot(model, trainables) != training_snapshot or any(
@@ -705,6 +843,9 @@ def _run(args, teacher_storage):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--initial", choices=tuple(INITIAL_MODES), default="feedback-r0")
+    parser.add_argument("--train-steps", type=int, choices=(TRAIN_STEPS, EXTENDED_TRAIN_STEPS), default=TRAIN_STEPS,
+                        help="fixed 128 or 256 distinct train windows; 256 requires an orientation/adaptive study")
+    parser.add_argument("--allocation-report", type=Path, help="completed pinned allocation receipt for --initial adaptive")
     parser.add_argument("--train-device", choices=("cpu", "cuda"), default="cpu",
                         help="optional CUDA optimizer updates only; all fits and validation stay on CPU")
     parser.add_argument("--stream-teacher", action="store_true", help="temporarily cache each original FP32 update target to disk")
@@ -712,6 +853,12 @@ def main(argv=None):
     parser.add_argument("--model-cache", type=Path, default=ROOT / ".cache/huggingface")
     parser.add_argument("--out", type=Path, default=ROOT / "results/benchmark_hybrid_healing_cpu.json")
     args = parser.parse_args(argv)
+    if args.train_steps != TRAIN_STEPS and args.initial not in ORIENTATION_STUDIES:
+        parser.error("--train-steps 256 requires an oriented or adaptive initial codec")
+    if (args.initial == "adaptive") != (args.allocation_report is not None):
+        parser.error("--allocation-report is required only with --initial adaptive")
+    if args.allocation_report is not None and not args.allocation_report.is_file():
+        parser.error("--allocation-report must be an existing JSON file")
     args.out = args.out.resolve()
     if not args.out.is_relative_to(ROOT / "results") or args.out.suffix != ".json" or args.out.exists():
         parser.error("--out must be a new JSON path inside project results")

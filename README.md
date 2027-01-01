@@ -111,6 +111,8 @@ A second independently fetched group from the last main routed Nano layer (layer
 
 A fresh TinyMoE full-model validation study tested activation-aware output factors on gate/up and input factors on down. Ordinary input-side VQ16 + rank128 used 34.37 MB / PPL 325.59; the oriented VQ8/VQ16 mix used 32.58 MB / PPL 315.37, and oriented VQ8/VQ8 used 34.01 MB / PPL 281.85. Full INT4 scored 219.75 at 53.16 MB. These fixed-rate variants retain the expert IDs and requested rank 128; further recovery is necessary for the fidelity target. [Full-weight orientation experiment](results/benchmark_oriented_full_weight_cpu.json).
 
+Fixed-byte QAT now supports both orientations, with 128 or 256 predeclared train updates on streamed FP32 teacher targets. The harness can also recover an explicitly supplied, independently verified adaptive allocation plan. [Oriented QAT methodology](docs/hybrid-healing-methodology.md). Real oriented QAT measurements are pending.
+
 ### Native CPU lookup pilot
 
 For a real TinyMoE down-projection bank, VQ4 uses 0.67 MB versus 1.25 MB for INT4. Both native kernels used one CPU thread. Batch-1 VQ lookup took 0.152 ms per expert versus 0.290 ms for direct packed INT4 (1.92×); at batch 8 the speedup reached 2.97×. The VQ projection matched the decoded weights within 9.0e-7 absolute output error. These timings characterize the portable matrix kernels. [Native and PyTorch projection results](results/benchmark_native_int4_lookup_cpu.json) · [Build instructions](docs/native-lookup.md).

@@ -1,4 +1,6 @@
 """Synthetic-only fixed-byte hybrid QAT benchmark tests."""
+import hashlib
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -57,6 +59,46 @@ def test_disjoint_corpus_fixed_train_order_and_fresh_validation(monkeypatch, tmp
     assert repeated[4]["window_ids_sha256"] == validation_meta["window_ids_sha256"]
 
 
+def test_oriented_corpus_disjoint_256_schedule_and_exact_128_prefix():
+    train, validation = rows(8, 2100), rows(4, 2600, 100000)
+    legacy = bench.select_corpus(train, validation, Tokenizer())
+    short = bench.select_corpus(train, validation, Tokenizer(), orientation_study=True)
+    long = bench.select_corpus(train, validation, Tokenizer(), train_steps=256, orientation_study=True)
+    calibration, updates, windows, train_meta, validation_meta = long
+    assert calibration.token_sha256 == legacy[0].token_sha256 == short[0].token_sha256
+    assert len(updates) == 256 and train_meta["input_tokens"] == 8192
+    assert train_meta["prediction_targets"] == 256 * 31
+    assert train_meta["window_indices"] == [(part, at) for at in range(1024, 2048, 32) for part in range(8)]
+    assert train_meta["prefix_128_window_ids_sha256"] == legacy[3]["window_ids_sha256"] == short[3]["window_ids_sha256"]
+    assert all(torch.equal(x, y) for x, y in zip(updates[:128], legacy[1], strict=True))
+    assert all(torch.equal(x, y) for x, y in zip(updates[:128], short[1], strict=True))
+    assert train_meta["window_ids_sha256"] != legacy[3]["window_ids_sha256"]
+    assert validation_meta["window_indices"] == [(part, at) for part in range(4) for at in (2312, 2440)]
+    assert validation_meta["prediction_targets"] == 1024 and len(windows) == 8
+    prior = bench.oriented.select_corpus(train, validation, Tokenizer())
+    assert prior[2]["window_indices"][-1][1] + 128 == 2311
+    assert {int(t) for window in prior[1] for t in window.flatten()}.isdisjoint(int(t) for window in windows for t in window.flatten())
+    assert {int(t) for window in calibration.windows for t in window.flatten()}.isdisjoint(int(t) for window in updates for t in window.flatten())
+    with pytest.raises(ValueError, match="orientation"):
+        bench.select_corpus(train, validation, Tokenizer(), train_steps=256)
+
+
+def test_pinned_oriented_hash_verification():
+    calibration = SimpleNamespace(token_sha256=bench.extended.CALIBRATION_SHA256)
+    updates = {"window_ids_sha256": bench.EXTENDED_UPDATE_SHA256, "prefix_128_window_ids_sha256": bench.extended.UPDATE_SHA256}
+    validation = {"window_ids_sha256": bench.ORIENTED_VALIDATION_SHA256}
+    bench.verify_corpus_hashes(calibration, updates, validation, train_steps=256, orientation_study=True)
+    with pytest.raises(ValueError, match="prefix"):
+        bench.verify_corpus_hashes(calibration, {**updates, "prefix_128_window_ids_sha256": "wrong"}, validation,
+                                   train_steps=256, orientation_study=True)
+    with pytest.raises(ValueError, match="token hashes"):
+        bench.verify_corpus_hashes(calibration, {**updates, "window_ids_sha256": "wrong"}, validation,
+                                   train_steps=256, orientation_study=True)
+    with pytest.raises(ValueError, match="validation"):
+        bench.verify_corpus_hashes(calibration, updates, {"window_ids_sha256": "wrong"},
+                                   train_steps=256, orientation_study=True)
+
+
 class SourceExperts(nn.Module):
     def __init__(self):
         super().__init__()
@@ -105,7 +147,8 @@ def capture():
     return SimpleNamespace(inputs=lambda: data)
 
 
-def test_actual_tiny_qat_frozen_nonexpert_identity_and_export_parity(monkeypatch):
+@pytest.mark.parametrize("initial_mode", ["ordinary", "oriented"])
+def test_actual_tiny_qat_frozen_nonexpert_identity_and_export_parity(monkeypatch, initial_mode):
     # The model is entirely synthetic. It still exercises the actual packed
     # nonexpert/FP16 dictionary/factor STE path and shifted teacher KL.
     torch.manual_seed(8)
@@ -119,8 +162,13 @@ def test_actual_tiny_qat_frozen_nonexpert_identity_and_export_parity(monkeypatch
     nonexpert_serialized = bench.full.serialize_nonexperts(model, originals)
     snapshot = bench.previous.nonexpert_snapshot(model, originals)
     raw_elements = sum(p.numel() for p in originals[0].parameters())
-    ordinary, _ = bench.feedback.build_variant(bench.feedback.D16_MODE, originals[0], capture())
-    initial = [ordinary]
+    if initial_mode == "ordinary":
+        compact, _ = bench.feedback.build_variant(bench.feedback.D16_MODE, originals[0], capture())
+    else:
+        compact, records = bench.oriented.build_variant("oriented_vq8_vq16", originals[0], capture())
+        assert [record["orientation"] for record in records] == ["output", "input"]
+        assert bench._geometry(compact.basis_gate)[0] == "output" and bench._geometry(compact.basis_down)[0] == "input"
+    initial = [compact]
 
     def account(compact):
         expert = bench.vector.encoded_accounting(compact, raw_elements)
@@ -131,8 +179,15 @@ def test_actual_tiny_qat_frozen_nonexpert_identity_and_export_parity(monkeypatch
                 "nonexpert_content_sha256": snapshot[1], "full_model_payload_bytes": whole,
                 "full_model_weight_files_bytes": nonexpert_serialized + expert["expert_serialized_bytes"]}
 
-    slot.experts = ordinary
+    slot.experts = compact
     initial_account = account(initial)
+    if initial_mode == "oriented":
+        receipt = {"selected_expert_payload_bytes": initial_account["expert_payload_bytes_independent"],
+                   "full_model_payload_bytes": initial_account["full_model_payload_bytes"],
+                   "code_indices_sha256": bench.code_index_sha256(initial), "nonexpert_content_sha256": snapshot[1]}
+        assert bench.verify_allocation_refit(receipt, model, originals, initial, nonexperts, snapshot)["matched_receipt"]
+        with pytest.raises(RuntimeError, match="differs from allocation receipt"):
+            bench.verify_allocation_refit({**receipt, "code_indices_sha256": "0" * 64}, model, originals, initial, nonexperts, snapshot)
     initial_logits = bench.healing.teacher_logits(model, updates[:1])[0]
     trainables = bench.build_trainable(initial)
     slot.experts = trainables[0]
@@ -191,12 +246,21 @@ def test_cli_initial_modes_resource_guards_and_no_overwrite(monkeypatch, tmp_pat
     monkeypatch.setattr(bench, "run", lambda args: calls.append(args) or 0)
     output = tmp_path / "results" / "new.json"
     assert bench.main(["--initial", "ordinary", "--out", str(output)]) == 0
-    assert calls[-1].initial == "ordinary" and calls[-1].train_device == "cpu"
+    assert calls[-1].initial == "ordinary" and calls[-1].train_device == "cpu" and calls[-1].train_steps == 128
     assert bench.main(["--out", str(output)]) == 0 and calls[-1].initial == "feedback-r0"
     assert bench.main(["--train-device", "cuda", "--out", str(output)]) == 0 and calls[-1].train_device == "cuda"
+    assert bench.main(["--initial", "oriented-vq8-vq16", "--train-steps", "256", "--out", str(output)]) == 0
+    assert calls[-1].initial == "oriented-vq8-vq16" and calls[-1].train_steps == 256
+    allocation = tmp_path / "allocation.json"
+    allocation.write_text("{}", encoding="utf-8")
+    assert bench.main(["--initial", "adaptive", "--allocation-report", str(allocation),
+                       "--train-steps", "256", "--out", str(output)]) == 0
+    assert calls[-1].allocation_report == allocation
     with pytest.raises(SystemExit):
         bench.main(["--train-device", "other", "--out", str(output)])
-    for args in (["--initial", "other"], ["--steps", "1"], ["--download"], ["--out", str(tmp_path / "outside.json")]):
+    for args in (["--initial", "other"], ["--steps", "1"], ["--download"], ["--out", str(tmp_path / "outside.json")],
+                 ["--train-steps", "256"], ["--initial", "adaptive"], ["--allocation-report", str(allocation)],
+                 ["--initial", "adaptive", "--allocation-report", str(tmp_path / "missing.json")]):
         with pytest.raises(SystemExit) as exc:
             bench.main(args)
         assert exc.value.code == 2
@@ -215,6 +279,60 @@ def test_cli_initial_modes_resource_guards_and_no_overwrite(monkeypatch, tmp_pat
     monkeypatch.setattr(bench.base, "free_ram_bytes", lambda: None)
     with pytest.raises(RuntimeError, match="unavailable"):
         bench._resource_sample()
+
+
+def allocation_fixture():
+    modes = list(bench.oriented.ORIENTED_MODES)
+    nonexpert = "b" * 64
+    return {"schema": 1, "model": {"id": bench.base.MODEL_ID, "revision": bench.base.PINNED_REVISION},
+            "completed": True, "failures": [],
+            "configs": {
+                "uniform_oriented_vq8_vq16": {"expert_payload_bytes_independent": 1000, "full_model_payload_bytes": 2000,
+                                               "nonexpert_content_sha256": nonexpert},
+                "adaptive_oriented": {"expert_payload_bytes_independent": 900, "full_model_payload_bytes": 1900,
+                                      "nonexpert_content_sha256": nonexpert},
+            },
+            "selected_allocation": {"layer_modes": [modes[i % len(modes)] for i in range(10)],
+                                    "expert_budget_bytes": 1000, "selected_expert_payload_bytes": 900,
+                                    "full_model_payload_bytes": 1900, "code_indices_sha256": "a" * 64,
+                                    "nonexpert_content_sha256": nonexpert, "selected_score": 0.3,
+                                    "selection_method": "fixed train local KL", "local_path": "private"}}
+
+
+def test_allocation_receipt_pinned_layers_measured_bytes_and_hashes(tmp_path):
+    report = allocation_fixture()
+    raw = json.dumps(report).encode()
+    path = tmp_path / "selection.json"
+    path.write_bytes(raw)
+    loaded = bench.load_allocation_report(path)
+    assert loaded["report_sha256"] == hashlib.sha256(raw).hexdigest()
+    assert loaded["layer_modes"] == report["selected_allocation"]["layer_modes"]
+    assert loaded["selected_expert_payload_bytes"] == 900 and loaded["full_model_payload_bytes"] == 1900
+    assert loaded["code_indices_sha256"] == "a" * 64 and loaded["nonexpert_content_sha256"] == "b" * 64
+    assert "private" not in str(loaded) and str(path) not in str(loaded)
+    settings = bench.initial_mode_settings("adaptive", loaded)
+    assert settings["layer_modes"] == loaded["layer_modes"]
+    assert set(settings["mode_settings"]) <= set(bench.oriented.ORIENTED_MODES)
+
+
+@pytest.mark.parametrize("mutation", [
+    lambda r: r["model"].update(revision="wrong"),
+    lambda r: r.update(completed=False),
+    lambda r: r.update(failures=["error"]),
+    lambda r: r["selected_allocation"].update(layer_modes=["oriented_vq8_vq16"]),
+    lambda r: r["selected_allocation"]["layer_modes"].__setitem__(0, "unknown"),
+    lambda r: r["selected_allocation"].update(expert_budget_bytes=850),
+    lambda r: r["configs"]["adaptive_oriented"].update(full_model_payload_bytes=5),
+    lambda r: r["selected_allocation"].update(code_indices_sha256="bad"),
+    lambda r: r["selected_allocation"].update(nonexpert_content_sha256="c" * 64),
+])
+def test_rejects_malformed_adaptive_receipts(tmp_path, mutation):
+    report = allocation_fixture()
+    mutation(report)
+    path = tmp_path / "invalid.json"
+    path.write_text(json.dumps(report), encoding="utf-8")
+    with pytest.raises(ValueError):
+        bench.load_allocation_report(path)
 
 
 def test_cuda_preflight_guards_without_gpu_allocation(monkeypatch):
