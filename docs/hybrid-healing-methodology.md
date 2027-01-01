@@ -154,6 +154,36 @@ windows and validation. Allow several minutes for full model preparation,
 training and measurements, depending on local resources. The actual elapsed
 training and sampled memory are included in the report.
 
+## Optional low-memory teacher target storage
+
+The default keeps all original FP32 train-update logits in CPU memory until
+QAT finishes. With `--stream-teacher`, capture the exact same teacher logits
+before installing the packed backbone, one predeclared 32-token update window
+at a time. Store each as a separate FP32 safetensors tensor in an owned local
+temporary directory. The 128-window train schedule, original teacher, shifted
+KL targets and optimizer groups remain the same. Teacher logits for the eight
+validation windows remain in memory because validation is measured separately.
+
+For this model's vocabulary, the 128 train windows contain approximately
+0.52 GB of FP32 logits before file headers. Streamed training loads only the
+current update or probe target using its fixed index. Every cached file is
+checked for actual length and SHA-256, exact tensor-content hash, expected
+shape, FP32 dtype and finite values before use. The report records total
+logical target bytes, measured serialized cache bytes, ordered aggregate target
+hashes and capture time. No raw target logits or temporary paths are included
+in the report. The temporary cache is removed on success or failure, and no
+teacher weights or extra deployment data are added to the compressed model.
+
+```powershell
+py -3.13 -B -m benchmarks.benchmark_hybrid_healing --initial ordinary --stream-teacher --out results/benchmark_hybrid_healing_stream_teacher_cpu.json
+```
+
+This mode keeps the same startup RAM, disk and sampled training memory guards.
+Capture duration includes the temporary writes and checks, and update and
+probe duration includes verified target reloads. These are preparation and
+training costs. Inference timing remains the same CPU benchmark of the ordinary
+packed initial and healed exports.
+
 ## Optional CUDA training
 
 By default every phase runs on CPU. With `--train-device cuda`, the original
@@ -186,6 +216,14 @@ and are verified within each device phase. The trained model returns to CPU
 before fake-versus-packed export equivalence, index/geometry/byte checks and
 validation timing. Only the training device changes in this optional variant.
 CPU inference results remain directly comparable to the CPU-trained version.
+
+The temporary teacher-cache mode also combines with CUDA training. Each indexed
+teacher target is verified on CPU before transfer to the selected CUDA device.
+All baseline and final export validation continues to run on CPU.
+
+```powershell
+& $CUDA_PYTHON -B -m benchmarks.benchmark_hybrid_healing --initial ordinary --train-device cuda --stream-teacher --out results/benchmark_hybrid_healing_stream_teacher_cuda_train.json
+```
 
 ## Evaluation and limitations
 

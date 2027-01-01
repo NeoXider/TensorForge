@@ -8,15 +8,21 @@ are measured on the new official validation targets.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Sequence
+from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
 import gc
 import hashlib
 import json
 from pathlib import Path
 import shutil
 import sys
+import tempfile
 import time
 
 import torch
+from safetensors import safe_open
+from safetensors.torch import save_file
 
 from benchmarks import benchmark_activation as activation
 from benchmarks import benchmark_feedback_full_weight as feedback
@@ -214,6 +220,117 @@ def migrate_training_model(model, trainables, device, expected_digest):
     return snapshot
 
 
+@dataclass(frozen=True)
+class _TeacherTargetReceipt:
+    shape: tuple[int, ...]
+    tensor_bytes: int
+    serialized_bytes: int
+    content_sha256: str
+    file_sha256: str
+
+
+def _logit_digest(target: torch.Tensor) -> str:
+    contiguous = target.detach().cpu().contiguous()
+    return hashlib.sha256(memoryview(contiguous.numpy()).cast("B")).hexdigest()
+
+
+def _file_digest(path: Path) -> str:
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def _ordered_digest(digests) -> str:
+    digest = hashlib.sha256()
+    for value in digests:
+        digest.update(bytes.fromhex(value))
+    return digest.hexdigest()
+
+
+class TeacherTargetSequence(Sequence[torch.Tensor]):
+    """One verified FP32 update target per indexed read from a private temporary directory."""
+
+    def __init__(self, directory: Path, receipts: Sequence[_TeacherTargetReceipt]):
+        self._directory = directory
+        self._receipts = tuple(receipts)
+
+    def _path(self, index: int) -> Path:
+        return self._directory / f"target-{index:04d}.safetensors"
+
+    def __len__(self) -> int:
+        return len(self._receipts)
+
+    def __getitem__(self, index: int) -> torch.Tensor:
+        if type(index) is not int:
+            raise TypeError("teacher target access requires one integer index")
+        index = index + len(self) if index < 0 else index
+        if not 0 <= index < len(self):
+            raise IndexError("teacher target index outside fixed train windows")
+        receipt = self._receipts[index]
+        path = self._path(index)
+        if (path.is_symlink() or not path.is_file() or path.stat().st_size != receipt.serialized_bytes
+                or _file_digest(path) != receipt.file_sha256):
+            raise RuntimeError("teacher target file size or SHA256 mismatch")
+        with safe_open(str(path), framework="pt", device="cpu") as handle:
+            if set(handle.keys()) != {"logits"}:
+                raise RuntimeError("invalid teacher target tensor layout")
+            metadata = handle.get_slice("logits")
+            if tuple(metadata.get_shape()) != receipt.shape or metadata.get_dtype() != "F32":
+                raise RuntimeError("teacher target shape or dtype mismatch")
+            # Own the current target's storage so no mmap prevents deleting the
+            # temporary safetensors file after the training run on Windows.
+            target = handle.get_tensor("logits").clone()
+        if (target.dtype != torch.float32 or tuple(target.shape) != receipt.shape
+                or target.numel() * target.element_size() != receipt.tensor_bytes
+                or not torch.isfinite(target).all().item() or _logit_digest(target) != receipt.content_sha256):
+            raise RuntimeError("teacher target content, shape, dtype or finite-value verification failed")
+        return target
+
+    def metadata(self) -> dict:
+        return {"streamed": True, "storage_format": "temporary per-window FP32 safetensors",
+                "target_count": len(self), "logical_target_bytes": sum(item.tensor_bytes for item in self._receipts),
+                "cached_file_bytes": sum(item.serialized_bytes for item in self._receipts),
+                "ordered_target_content_sha256": _ordered_digest(item.content_sha256 for item in self._receipts),
+                "ordered_cached_file_sha256": _ordered_digest(item.file_sha256 for item in self._receipts),
+                "verify_each_read": "file SHA256/size, exact tensor SHA256, shape, FP32 dtype and finiteness",
+                "training_target_file_io_included_in_timing": True}
+
+
+@contextmanager
+def stream_teacher_updates(model, updates, *, parent_directory=None):
+    """Capture the original teacher's update targets individually and clean all files on exit."""
+    with tempfile.TemporaryDirectory(prefix="tensorforge-qat-teacher-", dir=parent_directory) as temp:
+        directory = Path(temp)
+        receipts = []
+        vocab = None
+        for index, ids in enumerate(updates):
+            _resource_sample()
+            target = healing.teacher_logits(model, [ids])[0].detach().cpu().contiguous()
+            if (target.dtype != torch.float32 or target.ndim != 3 or tuple(target.shape[:2]) != tuple(ids.shape)
+                    or target.shape[-1] <= 0 or not torch.isfinite(target).all().item()):
+                raise ValueError("original teacher must produce finite FP32 update logits with the fixed input shape")
+            if vocab is not None and vocab != target.shape[-1]:
+                raise ValueError("teacher target vocabulary width changed")
+            vocab = target.shape[-1]
+            path = directory / f"target-{index:04d}.safetensors"
+            tensor_bytes = target.numel() * target.element_size()
+            content_digest = _logit_digest(target)
+            save_file({"logits": target}, str(path))
+            serialized = path.stat().st_size
+            if serialized < tensor_bytes:
+                raise RuntimeError("teacher target serialization size mismatch")
+            receipts.append(_TeacherTargetReceipt(tuple(target.shape), tensor_bytes, serialized,
+                                                   content_digest, _file_digest(path)))
+            del target
+        yield TeacherTargetSequence(directory, receipts)
+
+
+def resident_teacher_metadata(teacher) -> dict:
+    return {"streamed": False, "storage_format": "resident FP32 tensors", "target_count": len(teacher),
+            "logical_target_bytes": sum(target.numel() * target.element_size() for target in teacher),
+            "cached_file_bytes": 0, "ordered_target_content_sha256": _ordered_digest(_logit_digest(target) for target in teacher),
+            "training_target_file_io_included_in_timing": False}
+
+
 def train_fixed(model, trainables, updates, teacher, *, expected_steps=TRAIN_STEPS,
                 probe_count=PROBE_COUNT, progress=None, device="cpu"):
     """One fixed pass on train windows; probe traces never select model checkpoints."""
@@ -236,11 +353,9 @@ def train_fixed(model, trainables, updates, teacher, *, expected_steps=TRAIN_STE
     trained = set()
     model.eval()
     optimizer = torch.optim.Adam(groups)
-    targets = [target.detach() for target in teacher]
-
     def objective(index):
         ids = updates[index].to(device)
-        target = targets[index].to(device)
+        target = teacher[index].detach().to(device)
         loss = healing.distillation_loss(model(input_ids=ids, use_cache=False).logits, target)
         if not torch.isfinite(loss).item():
             raise RuntimeError("nonfinite hybrid distillation loss")
@@ -342,6 +457,11 @@ def _record_failure(report, phase, exc):
 
 
 def run(args):
+    with ExitStack() as teacher_storage:
+        return _run(args, teacher_storage)
+
+
+def _run(args, teacher_storage):
     torch.set_num_threads(THREADS)
     torch.set_num_interop_threads(1)
     torch.manual_seed(1701)
@@ -372,7 +492,15 @@ def run(args):
                                                       raw_experts["expert_payload_bytes_independent"])
     prompt, equivalence_probe = validation[0][:, :32], updates[0]
     teacher_validation = healing.teacher_logits(model, validation)
-    teacher_updates = healing.teacher_logits(model, updates)
+    started = time.perf_counter()
+    if args.stream_teacher:
+        teacher_updates = teacher_storage.enter_context(stream_teacher_updates(model, updates))
+        teacher_metadata = teacher_updates.metadata()
+    else:
+        teacher_updates = healing.teacher_logits(model, updates)
+        teacher_metadata = resident_teacher_metadata(teacher_updates)
+    teacher_metadata["capture_seconds"] = time.perf_counter() - started
+    teacher_metadata["validation_teacher_resident"] = True
     report = {
         "schema": 1, "scope": "exploratory fixed-byte hybrid QAT recovery on new official validation offsets",
         "model": {"id": base.MODEL_ID, "revision": base.PINNED_REVISION},
@@ -382,6 +510,7 @@ def run(args):
                  "evaluation": evaluation, "position_definition": "partition index and token offset within its own stream"},
         "settings": {"selected_initial": args.initial, "initial_mode": feedback.mode_settings(INITIAL_MODES[args.initial]),
                      "teacher": "original FP32 before packing nonexperts", "train_steps": TRAIN_STEPS,
+                     "stream_teacher": args.stream_teacher,
                      "optimizer": "Adam", "learning_rates": LEARNING_RATES, "calibration_cap": wiki.CAP,
                      "reservoir_seed": 1701, "threads": THREADS, "warmup": WARMUP, "repeats": REPEATS,
                      "timing_prompt_tokens": prompt.numel(), "training_rss_cap_bytes": TRAINING_RSS_LIMIT,
@@ -391,6 +520,7 @@ def run(args):
                         "training_device_preflight": train_device_preflight},
         "original_nonexperts": {**original_nonexperts, "serialized_weight_files_bytes": original_serialized,
                                 "content_sha256": original_snapshot[1]},
+        "teacher_update_storage": teacher_metadata,
         "raw_experts": raw_experts, "original_full_model_payload_bytes": original_full_payload,
         "original_full_model_weight_files_bytes": original_serialized + raw_experts["expert_serialized_bytes"],
         "configs": {}, "failures": [],
@@ -517,7 +647,9 @@ def run(args):
         activation._write_report(args.out, report)
 
         def progress(update):
-            report["training_progress"] = update
+            report["training_progress"] = {
+                **update, "teacher_target_file_io_included_in_update_seconds": args.stream_teacher,
+            }
             activation._write_report(args.out, report)
             print("hybrid training step", update["steps_completed"], "KL", update["step_trace"][-1]["kl_before_update"], flush=True)
 
@@ -534,6 +666,7 @@ def run(args):
             started = time.perf_counter()
             report["training"] = train_fixed(model, trainables, updates, teacher_updates, progress=progress, device=train_device)
             report["training"]["including_fixed_train_probes_seconds"] = time.perf_counter() - started
+            report["training"]["teacher_target_file_io_included_in_update_and_probe_seconds"] = args.stream_teacher
             if previous.nonexpert_snapshot(model, trainables) != training_snapshot or any(
                     parameter.grad is not None for original in originals for parameter in original.parameters()):
                 raise RuntimeError("frozen nonexpert/original expert parameters changed during QAT")
@@ -549,6 +682,7 @@ def run(args):
         report["final_export_geometry"] = verify_fixed_format(initial, healed_export)
         swap(healed_export)
         del trainables, initial, teacher_updates
+        teacher_storage.close()
         gc.collect()
         final_logits = healing.teacher_logits(model, [equivalence_probe])[0]
         report["final_export_equivalence"] = verify_logits(fake_final, final_logits, "final fake vs export")
@@ -573,6 +707,7 @@ def main(argv=None):
     parser.add_argument("--initial", choices=tuple(INITIAL_MODES), default="feedback-r0")
     parser.add_argument("--train-device", choices=("cpu", "cuda"), default="cpu",
                         help="optional CUDA optimizer updates only; all fits and validation stay on CPU")
+    parser.add_argument("--stream-teacher", action="store_true", help="temporarily cache each original FP32 update target to disk")
     parser.add_argument("--cache-dir", type=Path, default=ROOT / ".cache/wikitext")
     parser.add_argument("--model-cache", type=Path, default=ROOT / ".cache/huggingface")
     parser.add_argument("--out", type=Path, default=ROOT / "results/benchmark_hybrid_healing_cpu.json")

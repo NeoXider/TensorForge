@@ -250,3 +250,122 @@ def test_device_migration_helper_copies_digest_not_old_object_ids():
         slot.gate.weight.add_(1)
     with pytest.raises(RuntimeError, match="content changed"):
         bench.migrate_training_model(model, trainables, torch.device("cpu"), source[1])
+
+
+def test_streamed_teacher_exact_fp32_order_bytes_metadata_and_cleanup(monkeypatch, tmp_path):
+    monkeypatch.setattr(bench, "_resource_sample", lambda: (2**30, 2**30))
+    model = FixtureModel().eval().requires_grad_(False)
+    updates = [torch.tensor([[1, 2, 3, 4]]), torch.tensor([[2, 5, 6, 1]])]
+    resident = bench.healing.teacher_logits(model, updates)
+    expected = bench.resident_teacher_metadata(resident)
+    with bench.stream_teacher_updates(model, updates, parent_directory=tmp_path) as cached:
+        assert len(cached) == 2
+        for index in (1, 0, -1, 0):
+            target = cached[index]
+            assert target.dtype == torch.float32 and torch.equal(target, resident[index])
+        with pytest.raises(IndexError):
+            cached[2]
+        with pytest.raises(TypeError):
+            cached[:1]
+        actual = cached.metadata()
+        assert actual["logical_target_bytes"] == expected["logical_target_bytes"]
+        assert actual["ordered_target_content_sha256"] == expected["ordered_target_content_sha256"]
+        assert actual["cached_file_bytes"] == sum(path.stat().st_size for path in cached._directory.iterdir())
+        assert actual["cached_file_bytes"] > actual["logical_target_bytes"]
+        assert actual["training_target_file_io_included_in_timing"] and actual["target_count"] == 2
+        assert str(cached._directory) not in str(actual)
+    assert not list(tmp_path.iterdir())
+
+
+def test_streamed_teacher_hash_tamper_and_capture_failure_clean_owned_temp(monkeypatch, tmp_path):
+    monkeypatch.setattr(bench, "_resource_sample", lambda: (2**30, 2**30))
+    model = FixtureModel().eval().requires_grad_(False)
+    updates = [torch.tensor([[1, 2, 3, 4]]), torch.tensor([[2, 5, 6, 1]])]
+    with pytest.raises(RuntimeError, match="SHA256 mismatch"):
+        with bench.stream_teacher_updates(model, updates, parent_directory=tmp_path) as cached:
+            path = cached._path(1)
+            with path.open("r+b") as handle:
+                handle.seek(-1, 2)
+                original = handle.read(1)
+                handle.seek(-1, 2)
+                handle.write(bytes([original[0] ^ 1]))
+            cached[1]
+    assert not list(tmp_path.iterdir())
+    original_teacher = bench.healing.teacher_logits
+    calls = []
+
+    def malformed(model, windows):
+        calls.append(1)
+        targets = original_teacher(model, windows)
+        if len(calls) == 2:
+            targets[0] = targets[0].bfloat16()
+        return targets
+
+    monkeypatch.setattr(bench.healing, "teacher_logits", malformed)
+    with pytest.raises(ValueError, match="finite FP32"):
+        with bench.stream_teacher_updates(model, updates, parent_directory=tmp_path):
+            pytest.fail("must reject malformed teacher before yielding cache")
+    assert len(calls) == 2 and not list(tmp_path.iterdir())
+
+
+def test_lazy_teacher_training_uses_one_index_at_a_time_and_matches_resident(monkeypatch, tmp_path):
+    monkeypatch.setattr(bench, "_resource_sample", lambda: (2**30, 2**30))
+    torch.manual_seed(17)
+    model = FixtureModel().eval().requires_grad_(False)
+    slot = model.model.layers[0].block_sparse_moe
+    original = slot.experts
+    updates = [torch.tensor([[1, 2, 3, 4]]), torch.tensor([[2, 5, 6, 1]])]
+    resident = bench.healing.teacher_logits(model, updates)
+    with bench.stream_teacher_updates(model, updates, parent_directory=tmp_path) as cached:
+        bench.full.pack_nonexperts(model, min_elements=1, group_size=4, head_chunk_rows=2)
+        compact, _ = bench.feedback.build_variant(bench.feedback.D16_MODE, original, capture())
+        initial = [compact]
+
+        def train(teacher):
+            trainables = bench.build_trainable(initial)
+            slot.experts = trainables[0]
+            training = bench.train_fixed(model, trainables, updates, teacher, expected_steps=2, probe_count=2)
+            return training, bench.export_trainable(trainables)
+
+        baseline, baseline_export = train(resident)
+        requested = []
+
+        class IndexedOnly:
+            def __len__(self):
+                return len(cached)
+
+            def __getitem__(self, index):
+                requested.append(index)
+                return cached[index]
+
+            def __iter__(self):
+                pytest.fail("lazy teacher must not be iterated or eagerly materialized")
+
+        streamed, streamed_export = train(IndexedOnly())
+        assert requested == [0, 1, 0, 1, 0, 1]  # before probe, updates, after probe
+        assert streamed["step_trace"] == baseline["step_trace"]
+        assert streamed["initial_train_probe_kl"] == baseline["initial_train_probe_kl"]
+        assert streamed["final_train_probe_kl"] == baseline["final_train_probe_kl"]
+        for left, right in zip(bench.hybrid_banks(baseline_export), bench.hybrid_banks(streamed_export), strict=True):
+            tensors_a = list(bench.vector._codec_tensors(left))
+            tensors_b = list(bench.vector._codec_tensors(right))
+            assert len(tensors_a) == len(tensors_b)
+            assert all(torch.equal(a, b) for a, b in zip(tensors_a, tensors_b, strict=True))
+    assert not list(tmp_path.iterdir())
+
+
+def test_stream_teacher_cli_opt_in_and_overwrite_guard(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(bench, "ROOT", tmp_path)
+    monkeypatch.setattr(bench, "run", lambda args: calls.append(args) or 0)
+    target = tmp_path / "results" / "test.json"
+    assert bench.main(["--initial", "ordinary", "--stream-teacher", "--out", str(target)]) == 0
+    assert calls[-1].stream_teacher and calls[-1].train_device == "cpu"
+    assert bench.main(["--stream-teacher", "--train-device", "cuda", "--out", str(target)]) == 0
+    assert calls[-1].stream_teacher and calls[-1].train_device == "cuda"
+    assert bench.main(["--out", str(target)]) == 0 and not calls[-1].stream_teacher
+    target.parent.mkdir()
+    target.write_text("{}")
+    with pytest.raises(SystemExit):
+        bench.main(["--stream-teacher", "--out", str(target)])
+    assert len(calls) == 3
