@@ -1,0 +1,646 @@
+"""Tests for the architecture-independent structural tensor archive."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import torch
+import torch.nn.functional as F
+from safetensors.torch import load_file, save_file
+
+from tensorforge import archive
+from tensorforge.archive import (
+    ArchiveError,
+    int4,
+    inspect_archive,
+    open_archive,
+    pack,
+    rank128,
+    unpack,
+)
+
+torch.set_num_threads(min(2, torch.get_num_threads()))
+
+
+def _write_source(path: Path, tensors: dict[str, torch.Tensor]) -> Path:
+    save_file({k: v.contiguous() for k, v in tensors.items()}, str(path))
+    return path
+
+
+def _edit_manifest(root: Path, mutate, *, fix_sizes: bool = True,
+                   fix_serialized: bool = True) -> Path:
+    manifest_path = root / archive.MANIFEST_NAME
+    manifest = json.loads(manifest_path.read_bytes().decode("utf-8"))
+    mutate(manifest)
+    if fix_sizes:
+        # Recompute the manifest's fixed point; allow deliberately broken
+        # serialized_bytes to isolate its validator independently.
+        for _ in range(8):
+            text = json.dumps(manifest, sort_keys=True, indent=2) + "\n"
+            size = len(text.encode("utf-8"))
+            total = manifest["payload_bytes"] + size
+            if manifest["manifest_bytes"] == size and (
+                not fix_serialized or manifest["serialized_bytes"] == total
+            ):
+                break
+            manifest["manifest_bytes"] = size
+            if fix_serialized:
+                manifest["serialized_bytes"] = total
+        else:
+            raise AssertionError("test manifest sizes did not converge")
+    manifest_path.write_bytes((json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode("utf-8"))
+    return root
+
+
+@pytest.fixture
+def small_source(tmp_path: Path) -> Path:
+    torch.manual_seed(7)
+    tied = (torch.randn(6, 10) * 0.5).float()
+    return _write_source(tmp_path / "model.safetensors", {
+        "w2": (torch.randn(8, 16) * 0.5).float(),
+        "experts": (torch.randn(3, 8, 16) * 0.5).float(),
+        "bias": torch.arange(10, dtype=torch.int64),
+        "tied_a": tied,
+        "tied_b": tied.clone(),
+        "flags": torch.tensor([True, False, True]),
+        "norm4d": (torch.randn(2, 3, 4, 5) * 0.5).half(),
+        "scores": torch.arange(12, dtype=torch.int32).reshape(3, 4),
+        "vec": torch.linspace(-1, 1, 9, dtype=torch.float32),
+    })
+
+
+def test_default_raw_preserves_exact_dtypes_shapes_and_tied_names(tmp_path, small_source):
+    out = tmp_path / "raw_archive"
+    manifest = pack(small_source, out)
+    assert all(t["representation"] == "raw" for t in manifest["tensors"])
+
+    with open_archive(out) as arc:
+        assert arc.version == archive.FORMAT_VERSION
+        assert set(arc.names()) == set(load_file(str(small_source)).keys())
+        src = load_file(str(small_source))
+        for name, expected in src.items():
+            got = arc.read_tensor(name)
+            assert got.dtype == expected.dtype
+            assert got.shape == expected.shape
+            torch.testing.assert_close(got, expected, rtol=0, atol=0)
+
+        # Tied weights are distinct logical tensors with separate payloads.
+        info_a, info_b = arc.tensor_info("tied_a"), arc.tensor_info("tied_b")
+        assert info_a.payload != info_b.payload
+        assert arc._payloads[info_a.payload]["path"] != arc._payloads[info_b.payload]["path"]
+        assert len(arc.names()) == len(manifest["payloads"])
+
+        x = torch.randn(2, 10)
+        torch.testing.assert_close(
+            arc.apply_linear("tied_a", x), F.linear(x, src["tied_a"]), rtol=0, atol=0
+        )
+
+        actual_payload = sum(
+            (out / p["path"]).stat().st_size for p in manifest["payloads"]
+        )
+        assert arc.payload_bytes == actual_payload == manifest["payload_bytes"]
+        assert arc.serialized_bytes == actual_payload + (out / archive.MANIFEST_NAME).stat().st_size
+        assert arc.serialized_bytes == manifest["serialized_bytes"]
+
+
+def test_explicit_rules_rank_cap_reconstruction_and_linear_equivalence(tmp_path, small_source):
+    out = tmp_path / "compressed"
+    manifest = pack(
+        small_source,
+        out,
+        rules=[
+            int4("w2", quant_group_size=8),
+            rank128("experts", dims=3, group_size=2, quant_group_size=16),
+            rank128("bias"),  # nonfloating -> raw
+            int4("vec"),      # 1D -> raw
+        ],
+    )
+    reps = {t["name"]: t["representation"] for t in manifest["tensors"]}
+    assert reps["w2"] == "packed_int4"
+    assert reps["experts"] == "shared_basis"
+    assert reps["bias"] == "raw" and reps["vec"] == "raw"
+    expert_details = next(t["details"] for t in manifest["tensors"] if t["name"] == "experts")
+    # Rank cap: min(128, in=16, group=2 * out=8) == 16.
+    assert expert_details["rank"] == 128
+    assert expert_details["actual_ranks"] == [16, 8]  # last group has 1 expert
+
+    src = load_file(str(small_source))
+    with open_archive(out) as arc:
+        assert arc.read_tensor("bias").dtype == torch.int64
+        torch.testing.assert_close(arc.read_tensor("bias"), src["bias"], rtol=0, atol=0)
+        torch.testing.assert_close(arc.read_tensor("vec"), src["vec"], rtol=0, atol=0)
+
+        w2 = arc.read_tensor("w2")
+        assert w2.shape == src["w2"].shape and w2.is_floating_point()
+        assert not torch.equal(w2, src["w2"])
+        torch.testing.assert_close(w2, src["w2"], rtol=0, atol=0.25)
+        x2 = torch.randn(2, 16)
+        torch.testing.assert_close(
+            arc.apply_linear("w2", x2), F.linear(x2, w2), rtol=0, atol=1e-5
+        )
+
+        bank = arc.read_tensor("experts")
+        assert bank.shape == src["experts"].shape and bank.is_floating_point()
+        torch.testing.assert_close(bank, src["experts"], rtol=0.3, atol=0.25)
+        for idx in range(3):
+            x = torch.randn(2, 16)
+            torch.testing.assert_close(
+                arc.apply_linear("experts", x, expert_idx=idx),
+                F.linear(x, bank[idx]),
+                rtol=0.05,
+                atol=0.05,
+            )
+        with pytest.raises(IndexError):
+            arc.apply_linear("experts", torch.randn(1, 16), expert_idx=3)
+        with pytest.raises(ValueError, match="input"):
+            arc.apply_linear("experts", torch.randn(1, 15))
+
+    assert arc.payload_bytes == sum((out / p["path"]).stat().st_size for p in manifest["payloads"])
+
+
+def test_fp16_factors_are_tighter_and_3d_needs_explicit_dims3(tmp_path, small_source):
+    out = tmp_path / "fp16"
+    manifest = pack(
+        small_source,
+        out,
+        rules=[rank128("experts", quantize=False, dims=3), rank128("w2")],
+    )
+    reps = {t["name"]: t["representation"] for t in manifest["tensors"]}
+    assert reps["experts"] == "shared_basis"
+    # w2 is 2D but no explicit dims=3; rule.dims is None so 2D is eligible.
+    assert reps["w2"] == "shared_basis"
+
+    out_implicit = tmp_path / "implicit3d"
+    pack(small_source, out_implicit, rules=[rank128("experts")])
+    with open_archive(out_implicit) as arc:
+        info = arc.tensor_info("experts")
+        assert info.representation == "raw"
+        assert info.details["raw_reason"] == "requires_explicit_dims3"
+
+    src = load_file(str(small_source))
+    with open_archive(out) as arc:
+        torch.testing.assert_close(
+            arc.read_tensor("experts"), src["experts"], rtol=0.1, atol=0.1
+        )
+        x = torch.randn(2, 16)
+        torch.testing.assert_close(
+            arc.apply_linear("experts", x, expert_idx=1),
+            F.linear(x, src["experts"][1]),
+            rtol=0.1,
+            atol=0.1,
+        )
+
+
+def test_rank128_default_and_nonfloat_rule_is_raw(tmp_path):
+    src = _write_source(tmp_path / "s.safetensors", {
+        "int_weight": torch.arange(24, dtype=torch.int32).reshape(4, 6),
+        "dense": (torch.randn(5, 9) * 0.4).float(),
+        "three": torch.randn(2, 4, 6),
+    })
+    out = tmp_path / "out"
+    manifest = pack(src, out, rules=[rank128("int_weight|dense|three", dims=3)])
+    reps = {t["name"]: t["representation"] for t in manifest["tensors"]}
+    assert reps["int_weight"] == "raw"
+    assert reps["three"] == "shared_basis"
+    assert reps["dense"] == "raw"  # dims=3 declared, but dense is 2D
+    details = next(t["details"] for t in manifest["tensors"] if t["name"] == "int_weight")
+    assert details["raw_reason"] == "nonfloating"
+
+
+def test_safe_explicit_reshape_for_rank2_plus(tmp_path):
+    src = _write_source(tmp_path / "s.safetensors", {
+        "conv": (torch.randn(2, 3, 4, 5) * 0.4).float(),
+        "bad": (torch.randn(2, 3, 4) * 0.4).float(),
+    })
+    out = tmp_path / "out"
+    manifest = pack(
+        src,
+        out,
+        rules=[rank128("conv|bad", dims=3, quantize=False)],
+        reshape={"conv": (6, 4, 5), "bad": (6, 4, 5)},
+    )
+    reps = {t["name"]: t["representation"] for t in manifest["tensors"]}
+    assert reps["conv"] == "shared_basis"
+    assert reps["bad"] == "raw"
+    original = load_file(str(src))
+    with open_archive(out) as arc:
+        torch.testing.assert_close(
+            arc.read_tensor("conv"), original["conv"], rtol=0.1, atol=0.1
+        )
+        x = torch.randn(1, 5)
+        torch.testing.assert_close(
+            arc.apply_linear("conv", x, expert_idx=4),
+            F.linear(x, original["conv"].reshape(6, 4, 5)[4]),
+            rtol=0.1,
+            atol=0.1,
+        )
+        torch.testing.assert_close(arc.read_tensor("bad"), original["bad"], rtol=0, atol=0)
+
+
+def test_indexed_safetensors_directory_source(tmp_path):
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    tensors_a = {"a.weight": torch.randn(4, 6), "a.bias": torch.arange(4)}
+    tensors_b = {"b.weight": torch.randn(3, 6)}
+    save_file(tensors_a, str(src_dir / "shard-00001.safetensors"))
+    save_file(tensors_b, str(src_dir / "shard-00002.safetensors"))
+    (src_dir / "model.safetensors.index.json").write_text(
+        json.dumps({"weight_map": {
+            "a.weight": "shard-00001.safetensors",
+            "a.bias": "shard-00001.safetensors",
+            "b.weight": "shard-00002.safetensors",
+        }}),
+        encoding="utf-8",
+    )
+    out = tmp_path / "indexed_archive"
+    pack(src_dir, out, rules=[int4(".*\\.weight")])
+    with open_archive(out) as arc:
+        assert set(arc.names()) == {"a.weight", "a.bias", "b.weight"}
+        assert arc.tensor_info("a.weight").representation == "packed_int4"
+        torch.testing.assert_close(
+            arc.read_tensor("a.bias"), tensors_a["a.bias"], rtol=0, atol=0
+        )
+    no_index = tmp_path / "no_index"
+    no_index.mkdir()
+    with pytest.raises(ArchiveError, match="index"):
+        pack(no_index, tmp_path / "unused")
+
+
+def test_no_overwrite_and_input_output_separation(tmp_path, small_source):
+    out = tmp_path / "archive"
+    before = hashlib.sha256(small_source.read_bytes()).hexdigest()
+    pack(small_source, out)
+    assert hashlib.sha256(small_source.read_bytes()).hexdigest() == before
+    with pytest.raises(FileExistsError):
+        pack(small_source, out)
+    with pytest.raises(ArchiveError, match="separate"):
+        pack(small_source, small_source)
+    with pytest.raises(ArchiveError, match="separate"):
+        pack(small_source, small_source.parent)
+    src_dir = tmp_path / "sharded_src"
+    src_dir.mkdir()
+    save_file({"w": torch.ones(2, 2)}, str(src_dir / "s.safetensors"))
+    (src_dir / "model.safetensors.index.json").write_text(
+        json.dumps({"weight_map": {"w": "s.safetensors"}}), encoding="utf-8"
+    )
+    with pytest.raises(ArchiveError, match="separate"):
+        pack(src_dir, src_dir / "inside_archive")
+
+
+def test_interrupted_write_cleans_temp_siblings(tmp_path, small_source, monkeypatch):
+    real = archive.factorize_group
+    calls = {"n": 0}
+
+    def fail_on_second(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("simulated interruption")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(archive, "factorize_group", fail_on_second)
+    out = tmp_path / "partial"
+    with pytest.raises(RuntimeError, match="interruption"):
+        pack(small_source, out, rules=[rank128("experts", dims=3), rank128("w2")])
+    assert not out.exists()
+    assert not list(tmp_path.glob(".tensorforge-pack-*"))
+    assert small_source.is_file()
+
+
+def test_manifest_path_and_metadata_validation(tmp_path, small_source):
+    out = tmp_path / "archive"
+    pack(small_source, out, rules=[int4("w2")])
+
+    def copy(name: str, mutate) -> Path:
+        dest = tmp_path / name
+        shutil.copytree(out, dest)
+        return _edit_manifest(dest, mutate)
+
+    bad_version = copy("v2", lambda m: m.update(version=2))
+    with pytest.raises(ArchiveError, match="version"):
+        open_archive(bad_version)
+
+    traversal = copy("traversal", lambda m: m["payloads"][0].update(path="payloads/../evil.safetensors"))
+    with pytest.raises(ArchiveError, match="payload path"):
+        open_archive(traversal)
+
+    absolute = copy("absolute", lambda m: m["payloads"][0].update(
+        path=str(out / m["payloads"][0]["path"])))
+    with pytest.raises(ArchiveError, match="payload path"):
+        open_archive(absolute)
+
+    def duplicate_name(m):
+        m["tensors"].append(dict(m["tensors"][0]))
+    with pytest.raises(ArchiveError, match="duplicate logical tensor"):
+        open_archive(copy("dup_name", duplicate_name))
+
+    with pytest.raises(ArchiveError, match="duplicate JSON key"):
+        open_archive(_corrupt_json(tmp_path, out))
+
+    with pytest.raises(ArchiveError, match="dtype"):
+        open_archive(copy("bad_dtype", lambda m: m["tensors"][0].update(dtype="pickle")))
+
+    with pytest.raises(ArchiveError, match="representation"):
+        open_archive(copy("bad_rep", lambda m: m["tensors"][0].update(representation=" gguf ")))
+
+    with pytest.raises(ArchiveError, match="sha256"):
+        open_archive(copy("bad_sha", lambda m: m["payloads"][0].update(sha256="0" * 64)))
+
+    with pytest.raises(ArchiveError, match="payload_bytes"):
+        open_archive(_edit_manifest(
+            shutil.copytree(out, tmp_path / "bad_size"),
+            lambda m: m.update(payload_bytes=m["payload_bytes"] + 1),
+        ))
+
+    with pytest.raises(ArchiveError, match="serialized_bytes"):
+        open_archive(_edit_manifest(
+            shutil.copytree(out, tmp_path / "bad_serialized"),
+            lambda m: m.update(serialized_bytes=1),
+            fix_serialized=False,
+        ))
+
+    missing = copy("missing", lambda m: None)
+    (missing / _m_first_payload(missing)).unlink()
+    with pytest.raises(ArchiveError, match="missing"):
+        open_archive(missing)
+
+    ownership = copy("ownership", lambda m: m["payloads"][0].update(tensors=["wrong.name"]))
+    with pytest.raises(ArchiveError, match="ownership"):
+        open_archive(ownership)
+
+
+def _corrupt_json(tmp_path: Path, out: Path) -> Path:
+    dest = tmp_path / "dup_json"
+    shutil.copytree(out, dest)
+    text = (dest / archive.MANIFEST_NAME).read_text(encoding="utf-8")
+    (dest / archive.MANIFEST_NAME).write_text(text.replace('"format":', '"format": "x", "format":', 1),
+                                             encoding="utf-8")
+    return dest
+
+
+def _m_first_payload(root: Path) -> str:
+    return json.loads((root / archive.MANIFEST_NAME).read_text(encoding="utf-8"))["payloads"][0]["path"]
+
+
+def test_sha256_optional_and_tamper_detection(tmp_path, small_source):
+    with_hash = tmp_path / "with_hash"
+    no_hash = tmp_path / "no_hash"
+    pack(small_source, with_hash, rules=[int4("w2")])
+    pack(small_source, no_hash, rules=[int4("w2")], compute_sha256=False)
+    assert all(p["sha256"] is None for p in json.loads(
+        (no_hash / archive.MANIFEST_NAME).read_text(encoding="utf-8"))["payloads"])
+
+    for root in (with_hash, no_hash):
+        payload = root / _m_first_payload(root)
+        data = bytearray(payload.read_bytes())
+        data[-1] ^= 0x01  # flip a data byte, keep file size
+        payload.write_bytes(bytes(data))
+    with pytest.raises(ArchiveError, match="sha256"):
+        open_archive(with_hash)
+    # Without checksums, tampering is not detected by the manifest validator.
+    with open_archive(no_hash) as arc:
+        assert len(arc.names()) == len(load_file(str(small_source)))
+
+
+def test_lazy_payload_loading(tmp_path, small_source, monkeypatch):
+    out = tmp_path / "lazy"
+    pack(small_source, out, rules=[int4("w2")])
+    calls = {"n": 0}
+    real_load = archive.PackedInt4.load
+
+    def counted(*args, **kwargs):
+        calls["n"] += 1
+        return real_load(*args, **kwargs)
+
+    monkeypatch.setattr(archive.PackedInt4, "load", counted)
+    with open_archive(out) as arc:
+        assert calls["n"] == 0
+        arc.read_tensor("w2")
+        assert calls["n"] == 1
+        arc.apply_linear("w2", torch.randn(1, 16))
+        assert calls["n"] == 2
+
+
+def test_cli_pack_inspect_unpack_and_memory_limit(tmp_path, small_source):
+    out = tmp_path / "cli_archive"
+    result = subprocess.run(
+        [sys.executable, "-m", "tensorforge.archive", "pack", str(small_source), str(out),
+         "--int4", "w2", "--rank128", "experts", "--quant-group-size", "8"],
+        capture_output=True, text=True, check=True,
+    )
+    assert "payload_bytes" in json.loads(result.stdout)
+    inspected = subprocess.run(
+        [sys.executable, "-m", "tensorforge.archive", "inspect", str(out)],
+        capture_output=True, text=True, check=True,
+    )
+    summary = json.loads(inspected.stdout)
+    assert summary["version"] == 1 and summary["serialized_bytes"] == (
+        summary["payload_bytes"] + summary["manifest_bytes"]
+    )
+
+    restored = tmp_path / "unpacked.safetensors"
+    archive.main(["unpack", str(out), str(restored), "--max-unpack-bytes", "10000000"])
+    got = load_file(str(restored))
+    with open_archive(out) as arc:
+        assert set(got) == set(arc.names())
+        torch.testing.assert_close(got["bias"], arc.read_tensor("bias"), rtol=0, atol=0)
+        torch.testing.assert_close(got["experts"], arc.read_tensor("experts"), rtol=0, atol=0)
+    with pytest.raises(ArchiveError, match="small fixtures"):
+        unpack(out, tmp_path / "too_big.safetensors", max_unpack_bytes=10)
+    with pytest.raises(ArchiveError, match="new .safetensors"):
+        unpack(out, restored)
+
+
+def _make_link(link: Path, target: Path) -> None:
+    """Create a directory symlink or Windows junction; skip if unsupported."""
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError:
+        proc = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(target)],
+            capture_output=True, text=True,
+        )
+        if proc.returncode != 0:
+            pytest.skip(f"symlinks/junctions unavailable: {proc.stderr.strip()}")
+
+
+def test_payload_symlink_and_junction_traversal_rejected(tmp_path, small_source):
+    out = tmp_path / "archive"
+    pack(small_source, out, rules=[int4("w2")])
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    p0 = out / _m_first_payload(out)
+
+    dir_linked = tmp_path / "dir_linked_archive"
+    shutil.copytree(out, dir_linked)
+    saved_payloads = tmp_path / "saved_payloads"
+    shutil.move(str(dir_linked / archive.PAYLOADS_DIR), str(saved_payloads))
+    _make_link(dir_linked / archive.PAYLOADS_DIR, saved_payloads)
+    with pytest.raises(ArchiveError, match="symlink or junction"):
+        open_archive(dir_linked)
+
+    linked = tmp_path / "linked_archive"
+    shutil.copytree(out, linked)
+    (linked / _m_first_payload(out)).unlink()
+    external_file = outside / "evil.safetensors"
+    external_file.write_bytes(p0.read_bytes())
+    try:
+        (linked / _m_first_payload(out)).symlink_to(external_file)
+    except OSError:
+        pytest.skip("file symlinks unavailable; directory junction check ran")
+    with pytest.raises(ArchiveError, match="escapes archive"):
+        open_archive(linked)
+
+
+def test_indexed_shard_symlink_must_stay_in_source_dir(tmp_path):
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    outside_dir = tmp_path / "outside"
+    outside_dir.mkdir()
+    save_file({"w": torch.ones(2, 2)}, str(outside_dir / "real.safetensors"))
+    _make_link(src_dir / "blobs", outside_dir)
+    (src_dir / "model.safetensors.index.json").write_text(
+        json.dumps({"weight_map": {"w": "blobs/real.safetensors"}}), encoding="utf-8"
+    )
+    with pytest.raises(ArchiveError, match="escapes"):
+        pack(src_dir, tmp_path / "out")
+
+
+def test_rename_failure_cleans_only_owned_temp_dir(tmp_path, small_source, monkeypatch):
+    sibling = tmp_path / ".tensorforge-pack-user-owned"
+    sibling.mkdir()
+    (sibling / "keep.txt").write_text("do not delete", encoding="utf-8")
+    out = tmp_path / "target"
+
+    def fail_rename(src, dst):
+        raise OSError("simulated rename failure")
+
+    monkeypatch.setattr(archive.os, "rename", fail_rename)
+    with pytest.raises(OSError, match="rename failure"):
+        pack(small_source, out)
+    assert not out.exists()
+    assert (sibling / "keep.txt").read_text(encoding="utf-8") == "do not delete"
+    assert list(tmp_path.glob(".tensorforge-pack-*")) == [sibling]
+
+    # os.rename on Windows does not replace an existing destination.
+    monkeypatch.undo()
+    out.mkdir()
+    marker = out / "existing.txt"
+    marker.write_text("original", encoding="utf-8")
+    with pytest.raises(FileExistsError):
+        pack(small_source, out)
+    assert marker.read_text(encoding="utf-8") == "original"
+
+
+def test_reject_payload_alias_and_representation_mismatch(tmp_path, small_source):
+    out = tmp_path / "out"
+    pack(small_source, out)
+    alias = tmp_path / "alias"
+    shutil.copytree(out, alias)
+    _edit_manifest(alias, lambda m: m["payloads"][0].update(
+        path=m["payloads"][0]["path"].replace("payloads/", "payloads/./")
+    ))
+    with pytest.raises(ArchiveError, match="payload path"):
+        open_archive(alias)
+    mismatch = tmp_path / "mismatch"
+    shutil.copytree(out, mismatch)
+    _edit_manifest(mismatch, lambda m: m["payloads"][0].update(representation="shared_basis"))
+    with pytest.raises(ArchiveError, match="representation mismatch"):
+        open_archive(mismatch)
+
+
+def test_manifest_cannot_relabel_payload_shape_or_unpack_cap(tmp_path, small_source):
+    out = tmp_path / "out"
+    pack(small_source, out, rules=[int4("w2")])
+
+    def relabel(m):
+        record = next(t for t in m["tensors"] if t["name"] == "w2")
+        # Same element count but wrong matrix orientation, not a byte mismatch.
+        record["shape"] = [16, 8]
+        record["details"]["view_shape"] = [16, 8]
+
+    _edit_manifest(out, relabel)
+    with open_archive(out) as arc:
+        with pytest.raises(ArchiveError, match="packed_int4 payload"):
+            arc.read_tensor("w2")
+        with pytest.raises(ArchiveError, match="packed_int4 payload"):
+            arc.apply_linear("w2", torch.ones(8))
+
+    raw = tmp_path / "raw"
+    pack(small_source, raw)
+    _edit_manifest(raw, lambda m: next(t for t in m["tensors"] if t["name"] == "w2").update(
+        shape=[1, 1],
+    ))
+    with pytest.raises(ArchiveError, match="raw payload"):
+        unpack(raw, tmp_path / "malicious.safetensors", max_unpack_bytes=100000)
+    assert not (tmp_path / "malicious.safetensors").exists()
+
+
+def test_tampered_lazy_payload_detected_after_open(tmp_path, small_source):
+    out = tmp_path / "out"
+    pack(small_source, out)
+    with open_archive(out) as arc:
+        name = arc.names()[0]
+        payload = out / arc._payloads[arc.tensor_info(name).payload]["path"]
+        data = bytearray(payload.read_bytes())
+        data[-1] ^= 1
+        payload.write_bytes(data)
+        with pytest.raises(ArchiveError, match="sha256"):
+            arc.read_tensor(name)
+
+
+def test_raw_scalar_and_empty_tensors_preserved(tmp_path):
+    source = _write_source(tmp_path / "original.safetensors", {
+        "scalar": torch.tensor(3.0),
+        "empty": torch.empty(0, 3),
+    })
+    out = tmp_path / "out"
+    pack(source, out, rules=[int4(".*")])
+    with open_archive(out) as arc:
+        assert all(arc.tensor_info(n).representation == "raw" for n in arc.names())
+        for name, value in load_file(str(source)).items():
+            torch.testing.assert_close(arc.read_tensor(name), value, rtol=0, atol=0)
+
+
+def test_archive_and_source_root_junctions_rejected(tmp_path, small_source):
+    out = tmp_path / "out"
+    pack(small_source, out)
+    linked = tmp_path / "linked"
+    _make_link(linked, out)
+    with pytest.raises(ArchiveError, match="symlink or junction"):
+        open_archive(linked)
+
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    save_file({"w": torch.ones(2, 2)}, str(src_dir / "s.safetensors"))
+    src_alias = tmp_path / "src_alias"
+    _make_link(src_alias, src_dir)
+    with pytest.raises(ArchiveError, match="symlink or junction"):
+        pack(src_alias / "s.safetensors", tmp_path / "archive")
+    with pytest.raises(ArchiveError, match="symlink or junction"):
+        pack(small_source, src_alias / "new")
+    assert not (src_dir / "new").exists()
+
+
+def test_unpack_exclusive_publication_and_separate_paths(tmp_path, small_source, monkeypatch):
+    out = tmp_path / "out"
+    pack(small_source, out)
+    with pytest.raises(ArchiveError, match="separate"):
+        unpack(out, out / "inside.safetensors")
+    path = tmp_path / "racing.safetensors"
+    real_link = archive.os.link
+
+    def race(src, dst):
+        Path(dst).write_bytes(b"already present")
+        real_link(src, dst)
+
+    monkeypatch.setattr(archive.os, "link", race)
+    with pytest.raises(FileExistsError):
+        unpack(out, path)
+    assert path.read_bytes() == b"already present"
+    assert not list(tmp_path.glob(".tensorforge-unpack-*"))

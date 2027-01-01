@@ -45,6 +45,8 @@ On the same TinyMoE holdout and payload budget, calibration on 32 disjoint texts
 
 ## Experiment tools
 
+- [Tensor archive v1](docs/archive-format.md) supports lossless passthrough, packed INT4 and shared-basis storage with lazy tensor and linear access.
+
 - [Private two-bit residual corrections](docs/residual-method.md) preserve expert identities and are available for the next matched-budget ablation.
 - [CUDA setup and Granite MoE benchmark](docs/cuda-setup.md) cover the pinned 1.3B checkpoint, adapter and repeatable GPU commands.
 
