@@ -1,0 +1,175 @@
+{
+  "schema": 1,
+  "model": "FlameF0X/TinyMoE-100m-2x8-retrained",
+  "revision": "0c1d097c964b949bc0092fa8e99c88c325421167",
+  "engine": {
+    "repo": "https://github.com/ggml-org/llama.cpp.git",
+    "tag": "b13880",
+    "commit": "2836c22f36f803f83b7bf6804f52f3d8ace96562",
+    "windows_cpu_asset": "llama-b13880-bin-win-cpu-x64.zip",
+    "asset_sha256": "7e68d505477f6389defca1a1108e3e2c513cdbce4ac6589070062e284c3c24f0",
+    "version": "version: 1.3.0-dev (build 13880, commit 2836c22f3)\nbuilt with Clang 22.1.8 for Windows x86_64"
+  },
+  "device": "CPU",
+  "threads": 2,
+  "free_ram_bytes": 8968335360,
+  "throughput_scope": "llama-bench synthetic prompt 128, generation 32, three repetitions",
+  "results": {
+    "F16": {
+      "filename": "tinymoe-F16.gguf",
+      "bytes": 200436896,
+      "sha256": "81d164e78c103df54f1fbe53ac7fb95ad1cf19e6d9c304c0278a150ad62c2ff3",
+      "throughput": [
+        {
+          "n_prompt": 128,
+          "n_gen": 0,
+          "n_threads": 2,
+          "avg_ts": 1042.004965,
+          "stddev_ts": 57.246441,
+          "samples_ts": [
+            981.576,
+            1095.42,
+            1049.02
+          ],
+          "n_gpu_layers": 0,
+          "model_size": 199712256,
+          "model_n_params": 99817344,
+          "model_type": "llama ?B F16",
+          "avg_ns": 123090500
+        },
+        {
+          "n_prompt": 0,
+          "n_gen": 32,
+          "n_threads": 2,
+          "avg_ts": 154.60826,
+          "stddev_ts": 6.557093,
+          "samples_ts": [
+            151.728,
+            162.113,
+            149.985
+          ],
+          "n_gpu_layers": 0,
+          "model_size": 199712256,
+          "model_n_params": 99817344,
+          "model_type": "llama ?B F16",
+          "avg_ns": 207217733
+        }
+      ],
+      "perplexity": {
+        "perplexity": 2185.8527,
+        "uncertainty": 524.35807,
+        "chunks_reported": 6
+      }
+    },
+    "Q4_K_M": {
+      "filename": "tinymoe-Q4_K_M.gguf",
+      "bytes": 74824384,
+      "sha256": "8b5a5883c87e2c55399b814c9564bc3de662de47e387bb64a8b54c813e9b4df7",
+      "quantization_summary": {
+        "reported_quantized_mib": 70.67,
+        "reported_bits_per_weight": 5.9387,
+        "fallback_tensor_count": 41,
+        "total_tensor_count": 103
+      },
+      "throughput": [
+        {
+          "n_prompt": 128,
+          "n_gen": 0,
+          "n_threads": 2,
+          "avg_ts": 860.87709,
+          "stddev_ts": 41.170624,
+          "samples_ts": [
+            840.823,
+            833.576,
+            908.232
+          ],
+          "n_gpu_layers": 0,
+          "model_size": 74098176,
+          "model_n_params": 99817344,
+          "model_type": "llama ?B Q4_K - Medium",
+          "avg_ns": 148906733
+        },
+        {
+          "n_prompt": 0,
+          "n_gen": 32,
+          "n_threads": 2,
+          "avg_ts": 280.578599,
+          "stddev_ts": 14.036353,
+          "samples_ts": [
+            272.099,
+            296.78,
+            272.856
+          ],
+          "n_gpu_layers": 0,
+          "model_size": 74098176,
+          "model_n_params": 99817344,
+          "model_type": "llama ?B Q4_K - Medium",
+          "avg_ns": 114235300
+        }
+      ],
+      "perplexity": {
+        "perplexity": 2197.7902,
+        "uncertainty": 530.5354,
+        "chunks_reported": 6
+      }
+    },
+    "Q2_K": {
+      "filename": "tinymoe-Q2_K.gguf",
+      "bytes": 61031104,
+      "sha256": "d76ace903f9362efb636cadc3aa945c812ee52f1c86faade71cd7a2375cdbf02",
+      "quantization_summary": {
+        "reported_quantized_mib": 57.51,
+        "reported_bits_per_weight": 4.8332,
+        "fallback_tensor_count": 41,
+        "total_tensor_count": 103
+      },
+      "throughput": [
+        {
+          "n_prompt": 128,
+          "n_gen": 0,
+          "n_threads": 2,
+          "avg_ts": 1639.894934,
+          "stddev_ts": 209.209502,
+          "samples_ts": [
+            1488.62,
+            1552.41,
+            1878.65
+          ],
+          "n_gpu_layers": 0,
+          "model_size": 60304896,
+          "model_n_params": 99817344,
+          "model_type": "llama ?B Q2_K - Medium",
+          "avg_ns": 78857266
+        },
+        {
+          "n_prompt": 0,
+          "n_gen": 32,
+          "n_threads": 2,
+          "avg_ts": 417.961058,
+          "stddev_ts": 57.686246,
+          "samples_ts": [
+            352.755,
+            462.346,
+            438.783
+          ],
+          "n_gpu_layers": 0,
+          "model_size": 60304896,
+          "model_n_params": 99817344,
+          "model_type": "llama ?B Q2_K - Medium",
+          "avg_ns": 77618633
+        }
+      ],
+      "perplexity": {
+        "perplexity": 2197.4532,
+        "uncertainty": 525.26939,
+        "chunks_reported": 6
+      }
+    }
+  },
+  "perplexity_corpus": {
+    "sentences": 12,
+    "text_sha256": "6d99b511ff6458bf0381b5523cc04e0c14644b2f86ec660c95259a6bb7f294c6",
+    "context": 64,
+    "scope": "concatenated baseline texts with newline separators, llama.cpp chunked perplexity"
+  }
+}

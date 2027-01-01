@@ -1,0 +1,108 @@
+{
+  "schema": 1,
+  "scope": "single first-layer projection bank and unchanged router; NOT a full-model benchmark",
+  "timing_note": "warmed CPU archive accessor including file/size/hash checks and reconstruction; not inference throughput or a comparison of production kernels",
+  "source_fixture_bytes": 9449712,
+  "source_expert_payload_bytes": 9437184,
+  "source_router_payload_bytes": 12288,
+  "configs": {
+    "raw": {
+      "payload_bytes": 9449712,
+      "manifest_bytes": 1449,
+      "serialized_bytes": 9451161,
+      "compression_ratio_vs_slice_file": 0.9998466855024478,
+      "router_exact": true,
+      "representation": "raw",
+      "shape": [
+        8,
+        384,
+        768
+      ],
+      "actual_ranks": null,
+      "weight_relative_sse": 0.0,
+      "output_relative_sse_vs_original": 0.0,
+      "lazy_vs_reconstructed_max_abs_error": 0.0,
+      "lazy_projection_seconds": {
+        "median": 0.02388369999243878,
+        "samples": [
+          0.02388369999243878,
+          0.02235280000604689,
+          0.02403899998171255
+        ],
+        "warmup": 1,
+        "repeats": 3,
+        "tokens": 4
+      }
+    },
+    "int4": {
+      "payload_bytes": 1266048,
+      "manifest_bytes": 1869,
+      "serialized_bytes": 1267917,
+      "compression_ratio_vs_slice_file": 7.45294210898663,
+      "router_exact": true,
+      "representation": "packed_int4",
+      "shape": [
+        8,
+        384,
+        768
+      ],
+      "actual_ranks": null,
+      "weight_relative_sse": 0.011656509816064234,
+      "output_relative_sse_vs_original": 0.011472333240557268,
+      "lazy_vs_reconstructed_max_abs_error": 0.0,
+      "lazy_projection_seconds": {
+        "median": 0.014299400005256757,
+        "samples": [
+          0.012411100004101172,
+          0.014299400005256757,
+          0.016919700021389872
+        ],
+        "warmup": 1,
+        "repeats": 3,
+        "tokens": 4
+      }
+    },
+    "shared_rank128": {
+      "payload_bytes": 327456,
+      "manifest_bytes": 2010,
+      "serialized_bytes": 329466,
+      "compression_ratio_vs_slice_file": 28.68190344375444,
+      "router_exact": true,
+      "representation": "shared_basis",
+      "shape": [
+        8,
+        384,
+        768
+      ],
+      "actual_ranks": [
+        128,
+        128
+      ],
+      "weight_relative_sse": 0.6141727657486419,
+      "output_relative_sse_vs_original": 0.6156335516395404,
+      "lazy_vs_reconstructed_max_abs_error": 8.344650268554688e-07,
+      "lazy_projection_seconds": {
+        "median": 0.006271799997193739,
+        "samples": [
+          0.004669000016292557,
+          0.006271799997193739,
+          0.009033600013935938
+        ],
+        "warmup": 1,
+        "repeats": 3,
+        "tokens": 4
+      }
+    }
+  },
+  "source": {
+    "model": "FlameF0X/TinyMoE-100m-2x8-retrained",
+    "revision": "0c1d097c964b949bc0092fa8e99c88c325421167",
+    "layer": 0,
+    "projection": "w2"
+  },
+  "environment": {
+    "device": "cpu",
+    "torch": "2.14.1+cpu",
+    "threads": 2
+  }
+}

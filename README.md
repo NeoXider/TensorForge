@@ -35,7 +35,7 @@ TinyMoE 99.8M, 409 held-out tokens from 12 texts, two CPU threads, PyTorch refer
 
 Rank 128 reduced expert payload by 68% relative to dense INT4. Full weight payload fell by 17% because nonexpert weights remained at their original precision. The quality target was missed by a wide margin. Activation-aware fitting and private residuals are the next experiments.
 
-MB denotes decimal megabytes of stored tensor payload, including quantization scales and padding. Decode speed is measured for four generated steps in the PyTorch reference, which temporarily decodes selected factors. The comparison does not represent optimized GGUF or fused CUDA inference. Peak process memory in the report includes the retained teacher and evaluation buffers, so deployment memory savings remain unmeasured.
+MB denotes decimal megabytes of stored tensor payload, including quantization scales and padding. PyTorch reference decode rates include fixed-prompt prefill and four cached steps, with temporary decoding of selected factors. Peak process memory in the report includes the retained teacher and evaluation buffers, so deployment memory savings remain unmeasured.
 
 See the [real benchmark report](results/benchmark_real.json) for exact bytes and measurements and the [benchmark methodology](docs/benchmark-methodology.md) for reproduction. Initial tests passed 37, with one CUDA-specific test skipped.
 
@@ -46,6 +46,18 @@ On the same TinyMoE holdout and payload budget, calibration on 32 disjoint texts
 ### Independent holdout
 
 Fixed QR settings and budget policies were evaluated on 24 new texts (707 tokens). The best variant under the rank-128 expert budget used QR rank 64 + selected ternary residuals: 126.31 MB total payload, 10.15 MB expert payload, PPL 1816.89, KL 0.730, top-1 39.9%. INT4 used 153.76 MB total / 37.60 MB experts, PPL 1520.15, KL 0.030, top-1 82.9%. Reference cached decode measured 26.2 vs 12.8 tok/s; this compares PyTorch operators, not optimized INT4 kernels. The FP32 PPL was 1514.14. [Raw final holdout results](results/benchmark_final_holdout_cpu.json). The quality target remains unmet; adaptive sparse correction was worse and rank-128 ternary accepted no corrections.
+
+### Conventional GGUF CPU baseline
+
+The same TinyMoE checkpoint was converted with the official llama.cpp b13880 Windows CPU release and measured with two CPU threads (zero GPU layers).
+
+| GGUF format | Full file (MB) | Prompt 128 (tok/s) | Generation 32 (tok/s) |
+|---|---:|---:|---:|
+| F16 | 200.44 | 1042.0 | 154.6 |
+| Q4_K_M | 74.82 | 860.9 | 280.6 |
+| Q2_K | 61.03 | 1639.9 | 418.0 |
+
+Both K-quants required fallback quantization for 41 of 103 tensors because of the fixture's narrow matrix dimensions. These are complete GGUF files and synthetic llama-bench workloads, with a different measurement scope from the PyTorch expert-codec tests. See [raw GGUF results](results/benchmark_gguf_cpu.json) and the [GGUF methodology](docs/gguf-baseline.md).
 
 ## Experiment tools
 
