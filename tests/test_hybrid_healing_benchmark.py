@@ -184,10 +184,16 @@ def test_actual_tiny_qat_frozen_nonexpert_identity_and_export_parity(monkeypatch
     if initial_mode == "oriented":
         receipt = {"selected_expert_payload_bytes": initial_account["expert_payload_bytes_independent"],
                    "full_model_payload_bytes": initial_account["full_model_payload_bytes"],
-                   "code_indices_sha256": bench.code_index_sha256(initial), "nonexpert_content_sha256": snapshot[1]}
+                   "code_indices_sha256": bench.code_index_sha256(initial), "nonexpert_content_sha256": snapshot[1],
+                   "expert_serialized_bytes": initial_account["expert_serialized_bytes"],
+                   "nonexpert_serialized_weight_files_bytes": initial_account["nonexpert_serialized_weight_files_bytes"],
+                   "full_model_weight_files_bytes": initial_account["full_model_weight_files_bytes"]}
         assert bench.verify_allocation_refit(receipt, model, originals, initial, nonexperts, snapshot)["matched_receipt"]
+        assert bench.verify_allocation_serialization(receipt, initial_account, nonexpert_serialized)["matched_serialized_bytes"]
         with pytest.raises(RuntimeError, match="differs from allocation receipt"):
             bench.verify_allocation_refit({**receipt, "code_indices_sha256": "0" * 64}, model, originals, initial, nonexperts, snapshot)
+        with pytest.raises(RuntimeError, match="serialized bytes differ"):
+            bench.verify_allocation_serialization({**receipt, "full_model_weight_files_bytes": 1}, initial_account, nonexpert_serialized)
     initial_logits = bench.healing.teacher_logits(model, updates[:1])[0]
     trainables = bench.build_trainable(initial)
     slot.experts = trainables[0]
@@ -283,17 +289,26 @@ def test_cli_initial_modes_resource_guards_and_no_overwrite(monkeypatch, tmp_pat
 
 def allocation_fixture():
     modes = list(bench.oriented.ORIENTED_MODES)
+    layers = [modes[i % len(modes)] for i in range(10)]
+    estimate = bench.allocation_nano_estimate(layers)
     nonexpert = "b" * 64
     return {"schema": 1, "model": {"id": bench.base.MODEL_ID, "revision": bench.base.PINNED_REVISION},
             "completed": True, "failures": [],
             "configs": {
                 "uniform_oriented_vq8_vq16": {"expert_payload_bytes_independent": 1000, "full_model_payload_bytes": 2000,
-                                               "nonexpert_content_sha256": nonexpert},
+                                               "nonexpert_payload_bytes": 1000, "nonexpert_serialized_weight_files_bytes": 1050,
+                                               "expert_serialized_bytes": 1100, "full_model_weight_files_bytes": 2150,
+                                               "selected_d8_units": 10, "nonexpert_content_sha256": nonexpert},
                 "adaptive_oriented": {"expert_payload_bytes_independent": 900, "full_model_payload_bytes": 1900,
+                                      "nonexpert_payload_bytes": 1000, "nonexpert_serialized_weight_files_bytes": 1050,
+                                      "expert_serialized_bytes": 980, "full_model_weight_files_bytes": 2030,
+                                      "selected_d8_units": estimate["d8_projection_units"], "code_indices_sha256": "a" * 64,
                                       "nonexpert_content_sha256": nonexpert},
             },
-            "selected_allocation": {"layer_modes": [modes[i % len(modes)] for i in range(10)],
+            "selected_allocation": {"layer_modes": layers,
                                     "expert_budget_bytes": 1000, "selected_expert_payload_bytes": 900,
+                                    "d8_unit_budget": 10, "selected_d8_units": estimate["d8_projection_units"],
+                                    "nano_arithmetic_estimate": estimate,
                                     "full_model_payload_bytes": 1900, "code_indices_sha256": "a" * 64,
                                     "nonexpert_content_sha256": nonexpert, "selected_score": 0.3,
                                     "selection_method": "fixed train local KL", "local_path": "private"}}
@@ -308,6 +323,10 @@ def test_allocation_receipt_pinned_layers_measured_bytes_and_hashes(tmp_path):
     assert loaded["report_sha256"] == hashlib.sha256(raw).hexdigest()
     assert loaded["layer_modes"] == report["selected_allocation"]["layer_modes"]
     assert loaded["selected_expert_payload_bytes"] == 900 and loaded["full_model_payload_bytes"] == 1900
+    assert loaded["expert_serialized_bytes"] == 980 and loaded["nonexpert_serialized_weight_files_bytes"] == 1050
+    assert loaded["full_model_weight_files_bytes"] == 2030
+    assert loaded["d8_unit_budget"] == 10 and loaded["selected_d8_units"] == report["selected_allocation"]["selected_d8_units"]
+    assert loaded["nano_arithmetic_estimate"] == report["selected_allocation"]["nano_arithmetic_estimate"]
     assert loaded["code_indices_sha256"] == "a" * 64 and loaded["nonexpert_content_sha256"] == "b" * 64
     assert "private" not in str(loaded) and str(path) not in str(loaded)
     settings = bench.initial_mode_settings("adaptive", loaded)
@@ -325,6 +344,17 @@ def test_allocation_receipt_pinned_layers_measured_bytes_and_hashes(tmp_path):
     lambda r: r["configs"]["adaptive_oriented"].update(full_model_payload_bytes=5),
     lambda r: r["selected_allocation"].update(code_indices_sha256="bad"),
     lambda r: r["selected_allocation"].update(nonexpert_content_sha256="c" * 64),
+    lambda r: r["configs"]["adaptive_oriented"].update(code_indices_sha256="c" * 64),
+    lambda r: r["selected_allocation"].update(d8_unit_budget=11),
+    lambda r: r["selected_allocation"].update(selected_d8_units=0),
+    lambda r: r["configs"]["uniform_oriented_vq8_vq16"].update(selected_d8_units=9),
+    lambda r: r["configs"]["adaptive_oriented"].update(selected_d8_units=0),
+    lambda r: r["selected_allocation"]["nano_arithmetic_estimate"].update(within_uniform_nano_size_estimate=False),
+    lambda r: r["selected_allocation"]["nano_arithmetic_estimate"].update(exact_text_byte_numerator=1),
+    lambda r: r["configs"]["adaptive_oriented"].update(expert_serialized_bytes=5),
+    lambda r: r["configs"]["adaptive_oriented"].update(full_model_weight_files_bytes=1),
+    lambda r: r["configs"]["uniform_oriented_vq8_vq16"].update(nonexpert_serialized_weight_files_bytes=1060,
+                                                               full_model_weight_files_bytes=2160),
 ])
 def test_rejects_malformed_adaptive_receipts(tmp_path, mutation):
     report = allocation_fixture()
@@ -332,6 +362,19 @@ def test_rejects_malformed_adaptive_receipts(tmp_path, mutation):
     path = tmp_path / "invalid.json"
     path.write_text(json.dumps(report), encoding="utf-8")
     with pytest.raises(ValueError):
+        bench.load_allocation_report(path)
+
+
+def test_rejects_recomputed_over_budget_d8_plan(tmp_path):
+    report = allocation_fixture()
+    selected = report["selected_allocation"]
+    selected["layer_modes"] = ["oriented_vq8_vq8"] * 10
+    selected["selected_d8_units"] = 20
+    selected["nano_arithmetic_estimate"] = bench.allocation_nano_estimate(selected["layer_modes"])
+    report["configs"]["adaptive_oriented"]["selected_d8_units"] = 20
+    path = tmp_path / "over-budget.json"
+    path.write_text(json.dumps(report), encoding="utf-8")
+    with pytest.raises(ValueError, match="D8 projection units"):
         bench.load_allocation_report(path)
 
 

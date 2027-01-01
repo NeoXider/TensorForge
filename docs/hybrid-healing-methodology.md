@@ -186,15 +186,24 @@ py -3.13 -B -m benchmarks.benchmark_hybrid_healing --initial oriented-vq8-vq16 -
 ```
 
 An adaptive study instead supplies an explicit completed allocation report
-for the same pinned model. The report must contain ten ordered oriented
-layer modes, a measured expert budget and selected/full-model payload bytes,
-and the exact selected code-index and nonexpert content SHA-256 digests.
-The benchmark refits each prescribed layer using the same oriented fitting
-procedure and verifies all selected resident bytes and hashes before
-measuring the initial adaptive hybrid on the new validation windows. No
-allocation decision is made from the new validation set. The result stores
-the allocation receipt's SHA-256, selected layer modes and verified numbers,
-without a local file path or corpus content.
+for the same pinned model. The receipt must contain ten ordered oriented
+layer modes, a measured expert budget, selected/full-model resident and
+serialized weight bytes, and exact selected code-index and nonexpert content
+SHA-256 digests. The benchmark independently recomputes the count of VQ8
+projections from the ordered modes, enforces both the measured expert byte
+budget and the 10-unit VQ8 cap, and verifies the exact projected Nano text
+size arithmetic against the uniform allocation. These are fixed budget
+checks before fitting or validation.
+
+Each prescribed layer is refitted with the same oriented fitting procedure.
+The initial measurement verifies the actual resident and separate serialized
+weight-file bytes, fixed code-index digest and nonexpert content against the
+completed allocation receipt before evaluating the new validation windows.
+The receipt identifies those byte counts and code assignments; independently
+refitted dictionary or factor values may differ. The report checks their
+stored geometry and measures the actual initial model's quality. The result
+stores the allocation receipt's SHA-256, selected modes, projected size
+arithmetic and verified numbers, without a local file path or corpus content.
 
 ```powershell
 py -3.13 -B -m benchmarks.benchmark_hybrid_healing --initial adaptive --allocation-report results/benchmark_adaptive_oriented_cpu.json --train-steps 256 --stream-teacher --out results/benchmark_hybrid_healing_adaptive_256_cpu.json

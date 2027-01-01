@@ -11,6 +11,7 @@ import argparse
 from collections.abc import Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
+from fractions import Fraction
 import gc
 import hashlib
 import json
@@ -46,6 +47,7 @@ ORIENTED_INITIAL_MODES = {"oriented-vq8-vq16": "oriented_vq8_vq16", "oriented-vq
 INITIAL_MODES = {**LEGACY_INITIAL_MODES, **ORIENTED_INITIAL_MODES, "adaptive": None}
 ORIENTATION_STUDIES = (*ORIENTED_INITIAL_MODES, "adaptive")
 ADAPTIVE_LAYERS = 10
+ADAPTIVE_D8_UNIT_BUDGET = 10
 TRAIN_PARTITIONS = 8
 TRAIN_START = 1024
 TRAIN_WINDOW = 32
@@ -190,6 +192,21 @@ def verify_size_parity(initial_entry, exported_entry):
             "initial_bytes": initial, "exported_bytes": exported}
 
 
+def allocation_nano_estimate(modes):
+    """Independently reproduce the arithmetic size estimate for a fixed declared plan."""
+    geometry = oriented.nano_arithmetic()
+    paired_sum = sum(geometry["estimates"][mode]["paired_group_payload_bytes"] for mode in modes)
+    average = Fraction(paired_sum, len(modes))
+    total = average * geometry["main_routed_groups"] + geometry["fixed_text_remainder_bytes"]
+    uniform = geometry["estimates"]["oriented_vq8_vq16"]["estimated_text_weight_bytes"]
+    units = sum(block == 8 for mode in modes for block in oriented.ORIENTED_MODES[mode])
+    return {"d8_projection_units": units, "average_paired_group_payload_bytes": float(average),
+            "estimated_text_weight_bytes": (total.numerator + total.denominator - 1) // total.denominator,
+            "exact_text_byte_numerator": total.numerator, "exact_text_byte_denominator": total.denominator,
+            "estimated_decimal_gb": float(total) / 1e9, "uniform_estimated_text_weight_bytes": uniform,
+            "within_uniform_nano_size_estimate": total <= uniform}
+
+
 def load_allocation_report(path):
     """Consume only a completed pinned adaptive selection receipt, without validation-based selection."""
     raw = Path(path).read_bytes()
@@ -209,6 +226,18 @@ def load_allocation_report(path):
         raise ValueError("allocation must contain exactly ten ordered oriented layer modes")
     if not isinstance(selected, dict) or not isinstance(uniform, dict):
         raise ValueError("allocation report is missing the selected and uniform controls")
+    estimate = allocation_nano_estimate(modes)
+    units = estimate["d8_projection_units"]
+    unit_fields = ((allocation.get("d8_unit_budget"), ADAPTIVE_D8_UNIT_BUDGET),
+                   (uniform.get("selected_d8_units"), ADAPTIVE_D8_UNIT_BUDGET),
+                   (allocation.get("selected_d8_units"), units), (selected.get("selected_d8_units"), units))
+    if any(type(value) is not int or value != expected for value, expected in unit_fields) or units > ADAPTIVE_D8_UNIT_BUDGET:
+        raise ValueError("allocation D8 projection units do not match the fixed cap and layer modes")
+    measured_estimate = allocation.get("nano_arithmetic_estimate")
+    if (not estimate["within_uniform_nano_size_estimate"] or not isinstance(measured_estimate, dict)
+            or any(type(measured_estimate.get(key)) is not type(value) or measured_estimate[key] != value
+                   for key, value in estimate.items())):
+        raise ValueError("allocation Nano arithmetic estimate does not match the selected layer modes or uniform cap")
     budget = allocation.get("expert_budget_bytes")
     expert = allocation.get("selected_expert_payload_bytes")
     total = allocation.get("full_model_payload_bytes")
@@ -225,10 +254,28 @@ def load_allocation_report(path):
     if (selected.get("nonexpert_content_sha256") != nonexpert_hash
             or uniform.get("nonexpert_content_sha256") != nonexpert_hash):
         raise ValueError("allocation nonexpert digest differs from its measured controls")
+    if selected.get("code_indices_sha256") != code_hash:
+        raise ValueError("allocation code index digest differs from the measured selected control")
+    nonexpert = total - expert
+    serialized_controls = []
+    for config, expert_payload in ((selected, expert), (uniform, budget)):
+        serialized = {key: config.get(key) for key in ("expert_serialized_bytes", "nonexpert_serialized_weight_files_bytes",
+                                                       "full_model_weight_files_bytes")}
+        if (any(type(value) is not int or value <= 0 for value in serialized.values())
+                or config.get("nonexpert_payload_bytes") != nonexpert
+                or config.get("full_model_payload_bytes") != nonexpert + expert_payload
+                or serialized["expert_serialized_bytes"] < expert_payload
+                or serialized["nonexpert_serialized_weight_files_bytes"] < nonexpert
+                or serialized["full_model_weight_files_bytes"] != serialized["expert_serialized_bytes"] + serialized["nonexpert_serialized_weight_files_bytes"]):
+            raise ValueError("allocation measured serialized or nonexpert byte counts do not match")
+        serialized_controls.append(serialized)
+    if serialized_controls[0]["nonexpert_serialized_weight_files_bytes"] != serialized_controls[1]["nonexpert_serialized_weight_files_bytes"]:
+        raise ValueError("allocation selected and uniform nonexpert serialized bytes differ")
     return {"report_sha256": hashlib.sha256(raw).hexdigest(), "layer_modes": modes,
             "expert_budget_bytes": budget, "selected_expert_payload_bytes": expert,
             "full_model_payload_bytes": total, "code_indices_sha256": code_hash,
-            "nonexpert_content_sha256": nonexpert_hash}
+            "nonexpert_content_sha256": nonexpert_hash, "d8_unit_budget": ADAPTIVE_D8_UNIT_BUDGET,
+            "selected_d8_units": units, "nano_arithmetic_estimate": estimate, **serialized_controls[0]}
 
 
 def verify_allocation_refit(receipt, model, originals, compacts, nonexperts, snapshot):
@@ -241,7 +288,17 @@ def verify_allocation_refit(receipt, model, originals, compacts, nonexperts, sna
             or code_hash != receipt["code_indices_sha256"] or snapshot[1] != receipt["nonexpert_content_sha256"]):
         raise RuntimeError("re-fitted adaptive initial payload or code/nonexpert digest differs from allocation receipt")
     return {"expert_payload_bytes": expert_bytes, "full_model_payload_bytes": payload,
-            "code_indices_sha256": code_hash, "nonexpert_content_sha256": snapshot[1], "matched_receipt": True}
+            "code_indices_sha256": code_hash, "nonexpert_content_sha256": snapshot[1], "matched_receipt": True,
+            "scope": "refitted resident bytes, fixed code indices and nonexpert content; full expert tensor equality not established"}
+
+
+def verify_allocation_serialization(receipt, expert, nonexpert_serialized):
+    actual = {"expert_serialized_bytes": expert["expert_serialized_bytes"],
+              "nonexpert_serialized_weight_files_bytes": nonexpert_serialized,
+              "full_model_weight_files_bytes": expert["expert_serialized_bytes"] + nonexpert_serialized}
+    if any(value != receipt.get(key) for key, value in actual.items()):
+        raise RuntimeError("re-fitted adaptive initial serialized bytes differ from allocation receipt")
+    return {**actual, "matched_serialized_bytes": True}
 
 
 def initial_mode_settings(initial, allocation=None):
@@ -664,6 +721,8 @@ def _run(args, teacher_storage):
             expert = vector.encoded_accounting(compacts, raw_experts["original_elements"])
         payload = previous.complete_payload(model, originals, compacts, nonexperts["weight_storage_bytes"],
                                             expert["expert_payload_bytes_independent"])
+        if allocation is not None and name == "hybrid_initial":
+            report["adaptive_refit_verification"].update(verify_allocation_serialization(allocation, expert, serialized))
         quality = base.compute_quality(teacher_validation, teacher_validation, validation) if name == "fp32" else wiki.stream_quality(
             model, teacher_validation, validation, identity=name == "identity_custom")
         previous.validate_quality(name, quality)
