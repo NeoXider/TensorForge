@@ -63,6 +63,10 @@ Both K-quants required fallback quantization for 41 of 103 tensors because of th
 
 On 24 new texts with exactly the same INT4 nonexpert weights, the full INT4 baseline used 53.16 MB and PPL 1795.41. QR rank64 plus private ternary corrections used 25.71 MB (48.37% of the INT4 payload) and PPL 1954.12 (+8.84%); teacher top-1 agreement was 38.0% versus INT4 72.0%. QR rank128 used 27.57 MB and PPL 2732.46; private rank128 corrections were all rejected by the calibration gate. Reference decode was 3.88 tok/s for rank64 corrections versus 5.31 tok/s for full INT4 (one repeat, includes prefill). [Full-weight report](results/benchmark_full_weight_cpu.json).
 
+### Official WikiText-2 test
+
+With 8192 train calibration tokens and 2048 validation targets, the preselected variants were published in the [immutable test lock](results/benchmark_wikitext_test_lock.json) before fetching the official test split. On 2048 test targets, FP32 PPL was 263.54, expert-only INT4 PPL 264.71 (37.60 MB experts, teacher top-1 89.4%), and the rank-128 weight-ternary variant PPL 302.01 (29.10 MB experts, top-1 69.7%). Rank128 without residual gave PPL 503.81 and rank192 422.37. The best preselected structural variant reduced expert bytes by 22.6% but did not meet the quality target. [Validation](results/benchmark_wikitext_validation_cpu.json) · [Locked test](results/benchmark_wikitext_test_cpu.json).
+
 ## Experiment tools
 
 - [Tensor-train baseline](docs/tensor-train.md): a real TinyMoE expert-bank slice shrank from 9.45 MB to 0.091 MB with rank16 INT4 cores, but relative weight SSE was 0.914. Rank32 INT4 reached SSE 0.721 at 0.309 MB, worse than shared rank128 at a similar payload. [Raw TT results](results/benchmark_tt_slice_cpu.json).
