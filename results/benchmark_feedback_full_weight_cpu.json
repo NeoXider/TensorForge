@@ -1,0 +1,2658 @@
+{
+  "schema": 1,
+  "scope": "exploratory whole-model Hessian feedback comparison at matched weight rates",
+  "model": {
+    "id": "FlameF0X/TinyMoE-100m-2x8-retrained",
+    "revision": "0c1d097c964b949bc0092fa8e99c88c325421167"
+  },
+  "dataset": {
+    "id": "Salesforce/wikitext",
+    "revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+    "config": "wikitext-2-raw-v1",
+    "artifacts": {
+      "train": "e83889baabc497075506f91975be5fac0d45c5290b6b20582c8cd1e853d0c9f7",
+      "validation": "204929b7ff9d6184953f867dedb860e40aa69c078fc1e54b3baaa8fb28511c4c"
+    }
+  },
+  "data": {
+    "calibration": {
+      "split": "train",
+      "windows": 64,
+      "row_partition_bounds": [
+        [
+          0,
+          4589
+        ],
+        [
+          4589,
+          9179
+        ],
+        [
+          9179,
+          13769
+        ],
+        [
+          13769,
+          18359
+        ],
+        [
+          18359,
+          22948
+        ],
+        [
+          22948,
+          27538
+        ],
+        [
+          27538,
+          32128
+        ],
+        [
+          32128,
+          36718
+        ]
+      ],
+      "input_tokens": 8192,
+      "prediction_targets": 0,
+      "window_token_ids_sha256": "075dac9055ce512985457239615b9559f1a4881c26f2e785145785a3544bef7a"
+    },
+    "evaluation": {
+      "split": "validation",
+      "window_indices": [
+        [
+          0,
+          1541
+        ],
+        [
+          0,
+          1669
+        ],
+        [
+          1,
+          1541
+        ],
+        [
+          1,
+          1669
+        ],
+        [
+          2,
+          1541
+        ],
+        [
+          2,
+          1669
+        ],
+        [
+          3,
+          1541
+        ],
+        [
+          3,
+          1669
+        ]
+      ],
+      "input_tokens": 1032,
+      "window_ids_sha256": "eba168d50734e127b0c3f0fafb00559c424c0e357a080b10547a15334de01bdd",
+      "prediction_targets": 1024,
+      "row_partition_bounds": [
+        [
+          0,
+          940
+        ],
+        [
+          940,
+          1880
+        ],
+        [
+          1880,
+          2820
+        ],
+        [
+          2820,
+          3760
+        ]
+      ]
+    },
+    "position_definition": "partition index and token offset within its own row stream"
+  },
+  "settings": {
+    "modes": {
+      "fp32": {
+        "kind": "original",
+        "nonexpert_policy": "original_fp32"
+      },
+      "identity_custom": {
+        "kind": "identity",
+        "nonexpert_policy": "original_fp32"
+      },
+      "nonexpert_int4_experts_fp32": {
+        "kind": "original",
+        "nonexpert_policy": "fixed_packed_int4"
+      },
+      "full_int4": {
+        "kind": "int4",
+        "quant_group_size": 64,
+        "nonexpert_policy": "fixed_packed_int4"
+      },
+      "nonexpert_int4_hybrid_base_first_vq1x16": {
+        "kind": "hybrid",
+        "scale_group_size": 64,
+        "codebook_size": 256,
+        "seed": 0,
+        "sample_size": 4096,
+        "iterations": 6,
+        "chunk_size": 4096,
+        "block_size": 16,
+        "stages": 1,
+        "ideal_index_bits_per_weight": 0.5,
+        "input_block_padding_counted": true,
+        "rank": 128,
+        "group_size": 4,
+        "quant_group_size": 64,
+        "ridge": 0.01,
+        "orthonormalize": true,
+        "calibration": "official train only, after packing nonexperts",
+        "order": "base-first",
+        "nonexpert_policy": "fixed_packed_int4"
+      },
+      "feedback_vq16_r0": {
+        "kind": "feedback_hybrid",
+        "scale_group_size": 64,
+        "codebook_size": 256,
+        "seed": 0,
+        "sample_size": 4096,
+        "iterations": 6,
+        "chunk_size": 4096,
+        "block_size": 16,
+        "stages": 1,
+        "ideal_index_bits_per_weight": 0.5,
+        "input_block_padding_counted": true,
+        "rank": 128,
+        "group_size": 4,
+        "quant_group_size": 64,
+        "ridge": 0.01,
+        "orthonormalize": true,
+        "calibration": "official train only, after packing nonexperts",
+        "order": "base-first",
+        "nonexpert_policy": "fixed_packed_int4",
+        "alternating_rounds": 0,
+        "feedback": "block-vector inverse-Cholesky Hessian error feedback",
+        "alternation_acceptance": "strictly improved train calibration objective, identical payload and ranks"
+      },
+      "feedback_vq16_r1": {
+        "kind": "feedback_hybrid",
+        "scale_group_size": 64,
+        "codebook_size": 256,
+        "seed": 0,
+        "sample_size": 4096,
+        "iterations": 6,
+        "chunk_size": 4096,
+        "block_size": 16,
+        "stages": 1,
+        "ideal_index_bits_per_weight": 0.5,
+        "input_block_padding_counted": true,
+        "rank": 128,
+        "group_size": 4,
+        "quant_group_size": 64,
+        "ridge": 0.01,
+        "orthonormalize": true,
+        "calibration": "official train only, after packing nonexperts",
+        "order": "base-first",
+        "nonexpert_policy": "fixed_packed_int4",
+        "alternating_rounds": 1,
+        "feedback": "block-vector inverse-Cholesky Hessian error feedback",
+        "alternation_acceptance": "strictly improved train calibration objective, identical payload and ranks"
+      }
+    },
+    "threads": 2,
+    "warmup": 1,
+    "repeats": 3,
+    "calibration_cap": 768,
+    "reservoir_seed": 1701,
+    "timing_prompt_tokens": 32
+  },
+  "environment": {
+    "device": "cpu",
+    "dtype": "float32",
+    "torch": "2.14.1+cpu",
+    "free_ram_at_start_bytes": 7749980160
+  },
+  "original_nonexperts": {
+    "raw_weight_bytes": 116153856,
+    "raw_weight_bytes_by_dtype": {
+      "torch.float32": 116153856
+    },
+    "packed_weight_bytes": 0,
+    "weight_storage_bytes": 116153856,
+    "additional_model_buffer_bytes": 192,
+    "unique_encoded_weight_tables": 0,
+    "weight_note": "actual unique backing tensor storage; tied tables and aliased buffers counted once",
+    "serialized_weight_files_bytes": 116161856,
+    "content_sha256": "155eff4a638b623512e8322a28c8995d76a99a64e42131cfc78d15328d7f077a"
+  },
+  "raw_experts": {
+    "expert_payload_bytes_independent": 283115520,
+    "expert_payload_bytes_codec": 283115520,
+    "expert_serialized_bytes": 283117120,
+    "expert_serialization_method": "raw safetensors banks",
+    "expert_effective_bpw": 32.0,
+    "original_elements": 70778880
+  },
+  "original_full_model_payload_bytes": 399269376,
+  "original_full_model_weight_files_bytes": 399278976,
+  "selected_variants": [
+    "fp32",
+    "identity_custom",
+    "nonexpert_int4_experts_fp32",
+    "full_int4",
+    "nonexpert_int4_hybrid_base_first_vq1x16",
+    "feedback_vq16_r0",
+    "feedback_vq16_r1"
+  ],
+  "configs": {
+    "fp32": {
+      "expert_payload_bytes_independent": 283115520,
+      "expert_payload_bytes_codec": 283115520,
+      "expert_serialized_bytes": 283117120,
+      "expert_serialization_method": "raw safetensors banks",
+      "expert_effective_bpw": 32.0,
+      "nonexpert_payload_bytes": 116153856,
+      "nonexpert_serialized_weight_files_bytes": 116161856,
+      "nonexpert_content_sha256": "155eff4a638b623512e8322a28c8995d76a99a64e42131cfc78d15328d7f077a",
+      "full_model_payload_bytes": 399269376,
+      "full_model_weight_files_bytes": 399278976,
+      "compression_ratio_vs_fp32_full_model": 1.0,
+      "expert_fit_seconds": 0.0,
+      "max_sampled_combined_rss_bytes": 1315909632,
+      "quality_vs_fp32_teacher": {
+        "n_tokens": 1024,
+        "nll": 5.589783489704132,
+        "perplexity": 267.677658470238,
+        "top1_teacher_agreement": 1.0,
+        "kl_teacher_mean": 0.0
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.05559600002015941,
+          "times_s": [
+            0.05559600002015941,
+            0.045894899987615645,
+            0.05922120000468567
+          ],
+          "tokens": 32,
+          "tokens_per_s": 575.5809768399998
+        },
+        "decode_4steps": {
+          "median_s": 0.09036079997895285,
+          "times_s": [
+            0.0887695999990683,
+            0.10307190002640709,
+            0.09036079997895285
+          ],
+          "tokens_per_s": 44.26698303834952,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      }
+    },
+    "identity_custom": {
+      "expert_payload_bytes_independent": 283115520,
+      "expert_payload_bytes_codec": 283115520,
+      "expert_serialized_bytes": 283117120,
+      "expert_serialization_method": "raw safetensors banks",
+      "expert_effective_bpw": 32.0,
+      "nonexpert_payload_bytes": 116153856,
+      "nonexpert_serialized_weight_files_bytes": 116161856,
+      "nonexpert_content_sha256": "155eff4a638b623512e8322a28c8995d76a99a64e42131cfc78d15328d7f077a",
+      "full_model_payload_bytes": 399269376,
+      "full_model_weight_files_bytes": 399278976,
+      "compression_ratio_vs_fp32_full_model": 1.0,
+      "expert_fit_seconds": 0.00028890001703985035,
+      "max_sampled_combined_rss_bytes": 1315553280,
+      "quality_vs_fp32_teacher": {
+        "nll": 5.589783549308777,
+        "top1_teacher_agreement": 1.0,
+        "kl_teacher_mean": 3.0633918735034626e-09,
+        "n_tokens": 1024,
+        "perplexity": 267.6776744250702,
+        "max_abs_logit_difference": 6.67572021484375e-06
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.060968600009800866,
+          "times_s": [
+            0.06154580001020804,
+            0.05895720000262372,
+            0.060968600009800866
+          ],
+          "tokens": 32,
+          "tokens_per_s": 524.8603378600774
+        },
+        "decode_4steps": {
+          "median_s": 0.1255636000132654,
+          "times_s": [
+            0.11955040000611916,
+            0.1255636000132654,
+            0.14461950000259094
+          ],
+          "tokens_per_s": 31.856366013537468,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      }
+    },
+    "nonexpert_int4_experts_fp32": {
+      "expert_payload_bytes_independent": 283115520,
+      "expert_payload_bytes_codec": 283115520,
+      "expert_serialized_bytes": 283117120,
+      "expert_serialization_method": "raw safetensors banks",
+      "expert_effective_bpw": 32.0,
+      "nonexpert_payload_bytes": 15561216,
+      "nonexpert_serialized_weight_files_bytes": 15575120,
+      "nonexpert_content_sha256": "db13bd2fc0dd063758a6064e492f12ff728f0e28fe2b7ab7a8e23b13004617b1",
+      "full_model_payload_bytes": 298676736,
+      "full_model_weight_files_bytes": 298692240,
+      "compression_ratio_vs_fp32_full_model": 1.336794359504451,
+      "expert_fit_seconds": 0.0,
+      "max_sampled_combined_rss_bytes": 1445216256,
+      "quality_vs_fp32_teacher": {
+        "nll": 5.619590103626251,
+        "top1_teacher_agreement": 0.8671875,
+        "kl_teacher_mean": 0.03483012458309531,
+        "n_tokens": 1024,
+        "perplexity": 275.7763203506547
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.07983329999842681,
+          "times_s": [
+            0.07554069999605417,
+            0.07983329999842681,
+            0.08241450000787154
+          ],
+          "tokens": 32,
+          "tokens_per_s": 400.83524044014956
+        },
+        "decode_4steps": {
+          "median_s": 0.1815266000048723,
+          "times_s": [
+            0.1752013000077568,
+            0.1815266000048723,
+            0.20673659999738447
+          ],
+          "tokens_per_s": 22.035338071074086,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      }
+    },
+    "full_int4": {
+      "expert_payload_bytes_independent": 37601280,
+      "expert_payload_bytes_codec": 37601280,
+      "expert_serialized_bytes": 37643520,
+      "expert_serialization_method": "core_save_safetensors",
+      "expert_effective_bpw": 4.25,
+      "nonexpert_payload_bytes": 15561216,
+      "nonexpert_serialized_weight_files_bytes": 15575120,
+      "nonexpert_content_sha256": "db13bd2fc0dd063758a6064e492f12ff728f0e28fe2b7ab7a8e23b13004617b1",
+      "full_model_payload_bytes": 53162496,
+      "full_model_weight_files_bytes": 53218640,
+      "compression_ratio_vs_fp32_full_model": 7.510357978677299,
+      "expert_fit_seconds": 0.420946299971547,
+      "max_sampled_combined_rss_bytes": 1720819712,
+      "quality_vs_fp32_teacher": {
+        "nll": 5.6480913162231445,
+        "top1_teacher_agreement": 0.822265625,
+        "kl_teacher_mean": 0.05508326832205057,
+        "n_tokens": 1024,
+        "perplexity": 283.74936083328214
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.1622641999856569,
+          "times_s": [
+            0.16111740001360886,
+            0.1751968000025954,
+            0.1622641999856569
+          ],
+          "tokens": 32,
+          "tokens_per_s": 197.20924272161446
+        },
+        "decode_4steps": {
+          "median_s": 0.3170021999976598,
+          "times_s": [
+            0.3170021999976598,
+            0.354280600004131,
+            0.3113631999876816
+          ],
+          "tokens_per_s": 12.61820895889533,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      }
+    },
+    "nonexpert_int4_hybrid_base_first_vq1x16": {
+      "expert_payload_bytes_independent": 18810880,
+      "expert_payload_bytes_codec": 18810880,
+      "expert_serialized_bytes": 18859760,
+      "expert_serialization_method": "core_save_safetensors",
+      "expert_effective_bpw": 2.1261574074074074,
+      "expert_base_payload_bytes": 6799360,
+      "expert_correction_payload_bytes": 12011520,
+      "nonexpert_payload_bytes": 15561216,
+      "nonexpert_serialized_weight_files_bytes": 15575120,
+      "nonexpert_content_sha256": "db13bd2fc0dd063758a6064e492f12ff728f0e28fe2b7ab7a8e23b13004617b1",
+      "full_model_payload_bytes": 34372096,
+      "full_model_weight_files_bytes": 34434880,
+      "compression_ratio_vs_fp32_full_model": 11.616090447320989,
+      "expert_fit_seconds": 12.054976600018563,
+      "max_sampled_combined_rss_bytes": 1743605760,
+      "quality_vs_fp32_teacher": {
+        "nll": 6.167169392108917,
+        "top1_teacher_agreement": 0.5390625,
+        "kl_teacher_mean": 0.6776348948478699,
+        "n_tokens": 1024,
+        "perplexity": 476.83446261278925
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.5332479999924544,
+          "times_s": [
+            0.48365979999653064,
+            0.5332479999924544,
+            0.5372658999986015
+          ],
+          "tokens": 32,
+          "tokens_per_s": 60.00960153709495
+        },
+        "decode_4steps": {
+          "median_s": 0.6831524999870453,
+          "times_s": [
+            0.6929228999943007,
+            0.6831524999870453,
+            0.625623900006758
+          ],
+          "tokens_per_s": 5.85520802467363,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      }
+    },
+    "feedback_vq16_r0": {
+      "expert_payload_bytes_independent": 18810880,
+      "expert_payload_bytes_codec": 18810880,
+      "expert_serialized_bytes": 18859760,
+      "expert_serialization_method": "core_save_safetensors",
+      "expert_effective_bpw": 2.1261574074074074,
+      "expert_base_payload_bytes": 6799360,
+      "expert_correction_payload_bytes": 12011520,
+      "nonexpert_payload_bytes": 15561216,
+      "nonexpert_serialized_weight_files_bytes": 15575120,
+      "nonexpert_content_sha256": "db13bd2fc0dd063758a6064e492f12ff728f0e28fe2b7ab7a8e23b13004617b1",
+      "full_model_payload_bytes": 34372096,
+      "full_model_weight_files_bytes": 34434880,
+      "compression_ratio_vs_fp32_full_model": 11.616090447320989,
+      "expert_fit_seconds": 26.473619099968346,
+      "max_sampled_combined_rss_bytes": 1750765568,
+      "quality_vs_fp32_teacher": {
+        "nll": 6.325664222240448,
+        "top1_teacher_agreement": 0.4951171875,
+        "kl_teacher_mean": 0.8784831166267395,
+        "n_tokens": 1024,
+        "perplexity": 558.7288105414978
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.5009525000059512,
+          "times_s": [
+            0.5009525000059512,
+            0.5082233999855816,
+            0.4909909999987576
+          ],
+          "tokens": 32,
+          "tokens_per_s": 63.87831181523168
+        },
+        "decode_4steps": {
+          "median_s": 0.7698753000004217,
+          "times_s": [
+            0.7698753000004217,
+            0.9911611000134144,
+            0.655788100004429
+          ],
+          "tokens_per_s": 5.195646619651012,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      }
+    },
+    "feedback_vq16_r1": {
+      "expert_payload_bytes_independent": 18810880,
+      "expert_payload_bytes_codec": 18810880,
+      "expert_serialized_bytes": 18859760,
+      "expert_serialization_method": "core_save_safetensors",
+      "expert_effective_bpw": 2.1261574074074074,
+      "expert_base_payload_bytes": 6799360,
+      "expert_correction_payload_bytes": 12011520,
+      "nonexpert_payload_bytes": 15561216,
+      "nonexpert_serialized_weight_files_bytes": 15575120,
+      "nonexpert_content_sha256": "db13bd2fc0dd063758a6064e492f12ff728f0e28fe2b7ab7a8e23b13004617b1",
+      "full_model_payload_bytes": 34372096,
+      "full_model_weight_files_bytes": 34434880,
+      "compression_ratio_vs_fp32_full_model": 11.616090447320989,
+      "expert_fit_seconds": 65.54897010012064,
+      "max_sampled_combined_rss_bytes": 1748934656,
+      "quality_vs_fp32_teacher": {
+        "nll": 6.325664222240448,
+        "top1_teacher_agreement": 0.4951171875,
+        "kl_teacher_mean": 0.8784831166267395,
+        "n_tokens": 1024,
+        "perplexity": 558.7288105414978
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 0.4900216999812983,
+          "times_s": [
+            0.4895291000138968,
+            0.4900216999812983,
+            0.49402690000715666
+          ],
+          "tokens": 32,
+          "tokens_per_s": 65.3032304512663
+        },
+        "decode_4steps": {
+          "median_s": 0.8293412999773864,
+          "times_s": [
+            0.9026706999866292,
+            0.7416548000182956,
+            0.8293412999773864
+          ],
+          "tokens_per_s": 4.8231047942615035,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      }
+    }
+  },
+  "fit_diagnostics": {
+    "feedback_vq16_r0": {
+      "complete": true,
+      "expected_banks": 20,
+      "aggregate": {
+        "banks": 20,
+        "fit_seconds": 26.473619099968346,
+        "attempted_updates": 0,
+        "accepted_updates": 0,
+        "normalized_initial_objective": 0.08701307461700437,
+        "normalized_final_objective": 0.08701307461700437,
+        "normalized_objective_delta": 0.0
+      },
+      "by_projection": {
+        "gate_up": {
+          "banks": 10,
+          "fit_seconds": 14.527978299971437,
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "normalized_initial_objective": 0.0690945155330766,
+          "normalized_final_objective": 0.0690945155330766,
+          "normalized_objective_delta": 0.0
+        },
+        "down": {
+          "banks": 10,
+          "fit_seconds": 11.945640799996909,
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "normalized_initial_objective": 0.12157710637233281,
+          "normalized_final_objective": 0.12157710637233281,
+          "normalized_objective_delta": 0.0
+        }
+      },
+      "by_round": [],
+      "banks": [
+        {
+          "layer": 0,
+          "projection": "gate_up",
+          "fit_seconds": 1.4427872000087518,
+          "initial_objective": 0.04127072242384437,
+          "final_objective": 0.04127072242384437,
+          "objective_delta": 0.0,
+          "objective_normalizer": 2535.7049832561097,
+          "initial_payload_bytes": 1338368,
+          "payload_bytes": 1338368,
+          "order": "base-first",
+          "rounds": 0,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "steps": []
+        },
+        {
+          "layer": 0,
+          "projection": "down",
+          "fit_seconds": 1.2604240000073332,
+          "initial_objective": 0.0140220008306015,
+          "final_objective": 0.0140220008306015,
+          "objective_delta": 0.0,
+          "objective_normalizer": 3598.5026415362277,
+          "initial_payload_bytes": 542720,
+          "payload_bytes": 542720,
+          "order": "base-first",
+          "rounds": 0,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "steps": []
+        },
+        {
+          "layer": 1,
+          "projection": "gate_up",
+          "fit_seconds": 1.5159179999900516,
+          "initial_objective": 0.04535939042300135,
+          "final_objective": 0.04535939042300135,
+          "objective_delta": 0.0,
+          "objective_normalizer": 3789.829167709334,
+          "initial_payload_bytes": 1338368,
+          "payload_bytes": 1338368,
+          "order": "base-first",
+          "rounds": 0,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "steps": []
+        },
+        {
+          "layer": 1,
+          "projection": "down",
+          "fit_seconds": 1.1742075999791268,
+          "initial_objective": 0.1549773679872763,
+          "final_objective": 0.1549773679872763,
+          "objective_delta": 0.0,
+          "objective_normalizer": 1670.4685773796766,
+          "initial_payload_bytes": 542720,
+          "payload_bytes": 542720,
+          "order": "base-first",
+          "rounds": 0,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "steps": []
+        },
+        {
+          "layer": 2,
+          "projection": "gate_up",
+          "fit_seconds": 1.3932420000201091,
+          "initial_objective": 0.06122571455095958,
+          "final_objective": 0.06122571455095958,
+          "objective_delta": 0.0,
+          "objective_normalizer": 3765.765017108097,
+          "initial_payload_bytes": 1338368,
+          "payload_bytes": 1338368,
+          "order": "base-first",
+          "rounds": 0,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "steps": []
+        },
+        {
+          "layer": 2,
+          "projection": "down",
+          "fit_seconds": 1.1647274999995716,
+          "initial_objective": 0.16449295080604456,
+          "final_objective": 0.16449295080604456,
+          "objective_delta": 0.0,
+          "objective_normalizer": 1675.198802110511,
+          "initial_payload_bytes": 542720,
+          "payload_bytes": 542720,
+          "order": "base-first",
+          "rounds": 0,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "steps": []
+        },
+        {
+          "layer": 3,
+          "projection": "gate_up",
+          "fit_seconds": 1.4769618999853265,
+          "initial_objective": 0.08030827194126654,
+          "final_objective": 0.08030827194126654,
+          "objective_delta": 0.0,
+          "objective_normalizer": 3776.7004517620717,
+          "initial_payload_bytes": 1338368,
+          "payload_bytes": 1338368,
+          "order": "base-first",
+          "rounds": 0,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "steps": []
+        },
+        {
+          "layer": 3,
+          "projection": "down",
+          "fit_seconds": 1.1164542000042275,
+          "initial_objective": 0.1661050681911742,
+          "final_objective": 0.1661050681911742,
+          "objective_delta": 0.0,
+          "objective_normalizer": 1821.148782061127,
+          "initial_payload_bytes": 542720,
+          "payload_bytes": 542720,
+          "order": "base-first",
+          "rounds": 0,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "steps": []
+        },
+        {
+          "layer": 4,
+          "projection": "gate_up",
+          "fit_seconds": 1.4322067000030074,
+          "initial_objective": 0.09005750800024538,
+          "final_objective": 0.09005750800024538,
+          "objective_delta": 0.0,
+          "objective_normalizer": 3672.372695387234,
+          "initial_payload_bytes": 1338368,
+          "payload_bytes": 1338368,
+          "order": "base-first",
+          "rounds": 0,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "steps": []
+        },
+        {
+          "layer": 4,
+          "projection": "down",
+          "fit_seconds": 1.2910545000049751,
+          "initial_objective": 0.16809915654679009,
+          "final_objective": 0.16809915654679009,
+          "objective_delta": 0.0,
+          "objective_normalizer": 1768.252746784286,
+          "initial_payload_bytes": 542720,
+          "payload_bytes": 542720,
+          "order": "base-first",
+          "rounds": 0,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "steps": []
+        },
+        {
+          "layer": 5,
+          "projection": "gate_up",
+          "fit_seconds": 1.6632251999981236,
+          "initial_objective": 0.0909001190723306,
+          "final_objective": 0.0909001190723306,
+          "objective_delta": 0.0,
+          "objective_normalizer": 3816.7727760048256,
+          "initial_payload_bytes": 1338368,
+          "payload_bytes": 1338368,
+          "order": "base-first",
+          "rounds": 0,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "steps": []
+        },
+        {
+          "layer": 5,
+          "projection": "down",
+          "fit_seconds": 1.1730829000007361,
+          "initial_objective": 0.15206514206861382,
+          "final_objective": 0.15206514206861382,
+          "objective_delta": 0.0,
+          "objective_normalizer": 1981.9590176808722,
+          "initial_payload_bytes": 542720,
+          "payload_bytes": 542720,
+          "order": "base-first",
+          "rounds": 0,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "steps": []
+        },
+        {
+          "layer": 6,
+          "projection": "gate_up",
+          "fit_seconds": 1.3497385999944527,
+          "initial_objective": 0.09474704349864661,
+          "final_objective": 0.09474704349864661,
+          "objective_delta": 0.0,
+          "objective_normalizer": 3975.178954576064,
+          "initial_payload_bytes": 1338368,
+          "payload_bytes": 1338368,
+          "order": "base-first",
+          "rounds": 0,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "steps": []
+        },
+        {
+          "layer": 6,
+          "projection": "down",
+          "fit_seconds": 1.178649499983294,
+          "initial_objective": 0.15564119597085777,
+          "final_objective": 0.15564119597085777,
+          "objective_delta": 0.0,
+          "objective_normalizer": 1970.613020391885,
+          "initial_payload_bytes": 542720,
+          "payload_bytes": 542720,
+          "order": "base-first",
+          "rounds": 0,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "steps": []
+        },
+        {
+          "layer": 7,
+          "projection": "gate_up",
+          "fit_seconds": 1.4602672999899369,
+          "initial_objective": 0.0766437930954266,
+          "final_objective": 0.0766437930954266,
+          "objective_delta": 0.0,
+          "objective_normalizer": 4662.974785313264,
+          "initial_payload_bytes": 1338368,
+          "payload_bytes": 1338368,
+          "order": "base-first",
+          "rounds": 0,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "steps": []
+        },
+        {
+          "layer": 7,
+          "projection": "down",
+          "fit_seconds": 1.2658414000179619,
+          "initial_objective": 0.15149721039816025,
+          "final_objective": 0.15149721039816025,
+          "objective_delta": 0.0,
+          "objective_normalizer": 2063.5577452795383,
+          "initial_payload_bytes": 542720,
+          "payload_bytes": 542720,
+          "order": "base-first",
+          "rounds": 0,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "steps": []
+        },
+        {
+          "layer": 8,
+          "projection": "gate_up",
+          "fit_seconds": 1.3803648999892175,
+          "initial_objective": 0.05955436056507708,
+          "final_objective": 0.05955436056507708,
+          "objective_delta": 0.0,
+          "objective_normalizer": 5618.752626596649,
+          "initial_payload_bytes": 1338368,
+          "payload_bytes": 1338368,
+          "order": "base-first",
+          "rounds": 0,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "steps": []
+        },
+        {
+          "layer": 8,
+          "projection": "down",
+          "fit_seconds": 1.1688973999989685,
+          "initial_objective": 0.12035215788060251,
+          "final_objective": 0.12035215788060251,
+          "objective_delta": 0.0,
+          "objective_normalizer": 2298.106007069061,
+          "initial_payload_bytes": 542720,
+          "payload_bytes": 542720,
+          "order": "base-first",
+          "rounds": 0,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "steps": []
+        },
+        {
+          "layer": 9,
+          "projection": "gate_up",
+          "fit_seconds": 1.41326649999246,
+          "initial_objective": 0.05186326957780558,
+          "final_objective": 0.05186326957780558,
+          "objective_delta": 0.0,
+          "objective_normalizer": 5571.077560772742,
+          "initial_payload_bytes": 1338368,
+          "payload_bytes": 1338368,
+          "order": "base-first",
+          "rounds": 0,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "steps": []
+        },
+        {
+          "layer": 9,
+          "projection": "down",
+          "fit_seconds": 1.1523018000007141,
+          "initial_objective": 0.08543027024757308,
+          "final_objective": 0.08543027024757308,
+          "objective_delta": 0.0,
+          "objective_normalizer": 2503.236800648748,
+          "initial_payload_bytes": 542720,
+          "payload_bytes": 542720,
+          "order": "base-first",
+          "rounds": 0,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 0,
+          "accepted_updates": 0,
+          "steps": []
+        }
+      ]
+    },
+    "feedback_vq16_r1": {
+      "complete": true,
+      "expected_banks": 20,
+      "aggregate": {
+        "banks": 20,
+        "fit_seconds": 65.54897010012064,
+        "attempted_updates": 40,
+        "accepted_updates": 0,
+        "normalized_initial_objective": 0.08701307461700437,
+        "normalized_final_objective": 0.08701307461700437,
+        "normalized_objective_delta": 0.0
+      },
+      "by_projection": {
+        "gate_up": {
+          "banks": 10,
+          "fit_seconds": 36.6519381000835,
+          "attempted_updates": 20,
+          "accepted_updates": 0,
+          "normalized_initial_objective": 0.0690945155330766,
+          "normalized_final_objective": 0.0690945155330766,
+          "normalized_objective_delta": 0.0
+        },
+        "down": {
+          "banks": 10,
+          "fit_seconds": 28.897032000037143,
+          "attempted_updates": 20,
+          "accepted_updates": 0,
+          "normalized_initial_objective": 0.12157710637233281,
+          "normalized_final_objective": 0.12157710637233281,
+          "normalized_objective_delta": 0.0
+        }
+      },
+      "by_round": [
+        {
+          "projection": "gate_up",
+          "round": 1,
+          "component": "base",
+          "attempted_updates": 10,
+          "accepted_updates": 0,
+          "normalized_objective_delta": 0.0
+        },
+        {
+          "projection": "gate_up",
+          "round": 1,
+          "component": "correction",
+          "attempted_updates": 10,
+          "accepted_updates": 0,
+          "normalized_objective_delta": 0.0
+        },
+        {
+          "projection": "down",
+          "round": 1,
+          "component": "base",
+          "attempted_updates": 10,
+          "accepted_updates": 0,
+          "normalized_objective_delta": 0.0
+        },
+        {
+          "projection": "down",
+          "round": 1,
+          "component": "correction",
+          "attempted_updates": 10,
+          "accepted_updates": 0,
+          "normalized_objective_delta": 0.0
+        }
+      ],
+      "banks": [
+        {
+          "layer": 0,
+          "projection": "gate_up",
+          "fit_seconds": 3.039681800000835,
+          "initial_objective": 0.04127072242384437,
+          "final_objective": 0.04127072242384437,
+          "objective_delta": 0.0,
+          "objective_normalizer": 2535.7049832561097,
+          "initial_payload_bytes": 1338368,
+          "payload_bytes": 1338368,
+          "order": "base-first",
+          "rounds": 1,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 2,
+          "accepted_updates": 0,
+          "steps": [
+            {
+              "round": 1,
+              "component": "base",
+              "before_objective": 0.04127072242384437,
+              "candidate_objective": 0.12728904725685622,
+              "after_objective": 0.04127072242384437,
+              "candidate_payload_bytes": 1338368,
+              "payload_bytes": 1338368,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            },
+            {
+              "round": 1,
+              "component": "correction",
+              "before_objective": 0.04127072242384437,
+              "candidate_objective": 0.04127072242384437,
+              "after_objective": 0.04127072242384437,
+              "candidate_payload_bytes": 1338368,
+              "payload_bytes": 1338368,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            }
+          ]
+        },
+        {
+          "layer": 0,
+          "projection": "down",
+          "fit_seconds": 2.193433599983109,
+          "initial_objective": 0.0140220008306015,
+          "final_objective": 0.0140220008306015,
+          "objective_delta": 0.0,
+          "objective_normalizer": 3598.5026415362277,
+          "initial_payload_bytes": 542720,
+          "payload_bytes": 542720,
+          "order": "base-first",
+          "rounds": 1,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 2,
+          "accepted_updates": 0,
+          "steps": [
+            {
+              "round": 1,
+              "component": "base",
+              "before_objective": 0.0140220008306015,
+              "candidate_objective": 0.049358600420221256,
+              "after_objective": 0.0140220008306015,
+              "candidate_payload_bytes": 542720,
+              "payload_bytes": 542720,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            },
+            {
+              "round": 1,
+              "component": "correction",
+              "before_objective": 0.0140220008306015,
+              "candidate_objective": 0.0140220008306015,
+              "after_objective": 0.0140220008306015,
+              "candidate_payload_bytes": 542720,
+              "payload_bytes": 542720,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            }
+          ]
+        },
+        {
+          "layer": 1,
+          "projection": "gate_up",
+          "fit_seconds": 3.2981207000266295,
+          "initial_objective": 0.04535939042300135,
+          "final_objective": 0.04535939042300135,
+          "objective_delta": 0.0,
+          "objective_normalizer": 3789.829167709334,
+          "initial_payload_bytes": 1338368,
+          "payload_bytes": 1338368,
+          "order": "base-first",
+          "rounds": 1,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 2,
+          "accepted_updates": 0,
+          "steps": [
+            {
+              "round": 1,
+              "component": "base",
+              "before_objective": 0.04535939042300135,
+              "candidate_objective": 0.16878895609810957,
+              "after_objective": 0.04535939042300135,
+              "candidate_payload_bytes": 1338368,
+              "payload_bytes": 1338368,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            },
+            {
+              "round": 1,
+              "component": "correction",
+              "before_objective": 0.04535939042300135,
+              "candidate_objective": 0.04535939042300135,
+              "after_objective": 0.04535939042300135,
+              "candidate_payload_bytes": 1338368,
+              "payload_bytes": 1338368,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            }
+          ]
+        },
+        {
+          "layer": 1,
+          "projection": "down",
+          "fit_seconds": 2.529965699999593,
+          "initial_objective": 0.1549773679872763,
+          "final_objective": 0.1549773679872763,
+          "objective_delta": 0.0,
+          "objective_normalizer": 1670.4685773796766,
+          "initial_payload_bytes": 542720,
+          "payload_bytes": 542720,
+          "order": "base-first",
+          "rounds": 1,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 2,
+          "accepted_updates": 0,
+          "steps": [
+            {
+              "round": 1,
+              "component": "base",
+              "before_objective": 0.1549773679872763,
+              "candidate_objective": 0.26370483676997175,
+              "after_objective": 0.1549773679872763,
+              "candidate_payload_bytes": 542720,
+              "payload_bytes": 542720,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            },
+            {
+              "round": 1,
+              "component": "correction",
+              "before_objective": 0.1549773679872763,
+              "candidate_objective": 0.1549773679872763,
+              "after_objective": 0.1549773679872763,
+              "candidate_payload_bytes": 542720,
+              "payload_bytes": 542720,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            }
+          ]
+        },
+        {
+          "layer": 2,
+          "projection": "gate_up",
+          "fit_seconds": 3.531743900006404,
+          "initial_objective": 0.06122571455095958,
+          "final_objective": 0.06122571455095958,
+          "objective_delta": 0.0,
+          "objective_normalizer": 3765.765017108097,
+          "initial_payload_bytes": 1338368,
+          "payload_bytes": 1338368,
+          "order": "base-first",
+          "rounds": 1,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 2,
+          "accepted_updates": 0,
+          "steps": [
+            {
+              "round": 1,
+              "component": "base",
+              "before_objective": 0.06122571455095958,
+              "candidate_objective": 0.18221597439333903,
+              "after_objective": 0.06122571455095958,
+              "candidate_payload_bytes": 1338368,
+              "payload_bytes": 1338368,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            },
+            {
+              "round": 1,
+              "component": "correction",
+              "before_objective": 0.06122571455095958,
+              "candidate_objective": 0.06122571455095958,
+              "after_objective": 0.06122571455095958,
+              "candidate_payload_bytes": 1338368,
+              "payload_bytes": 1338368,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            }
+          ]
+        },
+        {
+          "layer": 2,
+          "projection": "down",
+          "fit_seconds": 2.342787600005977,
+          "initial_objective": 0.16449295080604456,
+          "final_objective": 0.16449295080604456,
+          "objective_delta": 0.0,
+          "objective_normalizer": 1675.198802110511,
+          "initial_payload_bytes": 542720,
+          "payload_bytes": 542720,
+          "order": "base-first",
+          "rounds": 1,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 2,
+          "accepted_updates": 0,
+          "steps": [
+            {
+              "round": 1,
+              "component": "base",
+              "before_objective": 0.16449295080604456,
+              "candidate_objective": 0.2691545038587481,
+              "after_objective": 0.16449295080604456,
+              "candidate_payload_bytes": 542720,
+              "payload_bytes": 542720,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            },
+            {
+              "round": 1,
+              "component": "correction",
+              "before_objective": 0.16449295080604456,
+              "candidate_objective": 0.16449295080604456,
+              "after_objective": 0.16449295080604456,
+              "candidate_payload_bytes": 542720,
+              "payload_bytes": 542720,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            }
+          ]
+        },
+        {
+          "layer": 3,
+          "projection": "gate_up",
+          "fit_seconds": 2.9932659000041895,
+          "initial_objective": 0.08030827194126654,
+          "final_objective": 0.08030827194126654,
+          "objective_delta": 0.0,
+          "objective_normalizer": 3776.7004517620717,
+          "initial_payload_bytes": 1338368,
+          "payload_bytes": 1338368,
+          "order": "base-first",
+          "rounds": 1,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 2,
+          "accepted_updates": 0,
+          "steps": [
+            {
+              "round": 1,
+              "component": "base",
+              "before_objective": 0.08030827194126654,
+              "candidate_objective": 0.1976427392382824,
+              "after_objective": 0.08030827194126654,
+              "candidate_payload_bytes": 1338368,
+              "payload_bytes": 1338368,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            },
+            {
+              "round": 1,
+              "component": "correction",
+              "before_objective": 0.08030827194126654,
+              "candidate_objective": 0.08030827194126654,
+              "after_objective": 0.08030827194126654,
+              "candidate_payload_bytes": 1338368,
+              "payload_bytes": 1338368,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            }
+          ]
+        },
+        {
+          "layer": 3,
+          "projection": "down",
+          "fit_seconds": 2.4564828000147827,
+          "initial_objective": 0.1661050681911742,
+          "final_objective": 0.1661050681911742,
+          "objective_delta": 0.0,
+          "objective_normalizer": 1821.148782061127,
+          "initial_payload_bytes": 542720,
+          "payload_bytes": 542720,
+          "order": "base-first",
+          "rounds": 1,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 2,
+          "accepted_updates": 0,
+          "steps": [
+            {
+              "round": 1,
+              "component": "base",
+              "before_objective": 0.1661050681911742,
+              "candidate_objective": 0.2689578690223342,
+              "after_objective": 0.1661050681911742,
+              "candidate_payload_bytes": 542720,
+              "payload_bytes": 542720,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            },
+            {
+              "round": 1,
+              "component": "correction",
+              "before_objective": 0.1661050681911742,
+              "candidate_objective": 0.1661050681911742,
+              "after_objective": 0.1661050681911742,
+              "candidate_payload_bytes": 542720,
+              "payload_bytes": 542720,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            }
+          ]
+        },
+        {
+          "layer": 4,
+          "projection": "gate_up",
+          "fit_seconds": 3.8605610000086017,
+          "initial_objective": 0.09005750800024538,
+          "final_objective": 0.09005750800024538,
+          "objective_delta": 0.0,
+          "objective_normalizer": 3672.372695387234,
+          "initial_payload_bytes": 1338368,
+          "payload_bytes": 1338368,
+          "order": "base-first",
+          "rounds": 1,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 2,
+          "accepted_updates": 0,
+          "steps": [
+            {
+              "round": 1,
+              "component": "base",
+              "before_objective": 0.09005750800024538,
+              "candidate_objective": 0.20538950943942458,
+              "after_objective": 0.09005750800024538,
+              "candidate_payload_bytes": 1338368,
+              "payload_bytes": 1338368,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            },
+            {
+              "round": 1,
+              "component": "correction",
+              "before_objective": 0.09005750800024538,
+              "candidate_objective": 0.09005750800024538,
+              "after_objective": 0.09005750800024538,
+              "candidate_payload_bytes": 1338368,
+              "payload_bytes": 1338368,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            }
+          ]
+        },
+        {
+          "layer": 4,
+          "projection": "down",
+          "fit_seconds": 2.861859299999196,
+          "initial_objective": 0.16809915654679009,
+          "final_objective": 0.16809915654679009,
+          "objective_delta": 0.0,
+          "objective_normalizer": 1768.252746784286,
+          "initial_payload_bytes": 542720,
+          "payload_bytes": 542720,
+          "order": "base-first",
+          "rounds": 1,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 2,
+          "accepted_updates": 0,
+          "steps": [
+            {
+              "round": 1,
+              "component": "base",
+              "before_objective": 0.16809915654679009,
+              "candidate_objective": 0.27081595447461526,
+              "after_objective": 0.16809915654679009,
+              "candidate_payload_bytes": 542720,
+              "payload_bytes": 542720,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            },
+            {
+              "round": 1,
+              "component": "correction",
+              "before_objective": 0.16809915654679009,
+              "candidate_objective": 0.16809915654679009,
+              "after_objective": 0.16809915654679009,
+              "candidate_payload_bytes": 542720,
+              "payload_bytes": 542720,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            }
+          ]
+        },
+        {
+          "layer": 5,
+          "projection": "gate_up",
+          "fit_seconds": 4.224736500007566,
+          "initial_objective": 0.0909001190723306,
+          "final_objective": 0.0909001190723306,
+          "objective_delta": 0.0,
+          "objective_normalizer": 3816.7727760048256,
+          "initial_payload_bytes": 1338368,
+          "payload_bytes": 1338368,
+          "order": "base-first",
+          "rounds": 1,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 2,
+          "accepted_updates": 0,
+          "steps": [
+            {
+              "round": 1,
+              "component": "base",
+              "before_objective": 0.0909001190723306,
+              "candidate_objective": 0.20432425879076976,
+              "after_objective": 0.0909001190723306,
+              "candidate_payload_bytes": 1338368,
+              "payload_bytes": 1338368,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            },
+            {
+              "round": 1,
+              "component": "correction",
+              "before_objective": 0.0909001190723306,
+              "candidate_objective": 0.0909001190723306,
+              "after_objective": 0.0909001190723306,
+              "candidate_payload_bytes": 1338368,
+              "payload_bytes": 1338368,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            }
+          ]
+        },
+        {
+          "layer": 5,
+          "projection": "down",
+          "fit_seconds": 3.6537064999865834,
+          "initial_objective": 0.15206514206861382,
+          "final_objective": 0.15206514206861382,
+          "objective_delta": 0.0,
+          "objective_normalizer": 1981.9590176808722,
+          "initial_payload_bytes": 542720,
+          "payload_bytes": 542720,
+          "order": "base-first",
+          "rounds": 1,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 2,
+          "accepted_updates": 0,
+          "steps": [
+            {
+              "round": 1,
+              "component": "base",
+              "before_objective": 0.15206514206861382,
+              "candidate_objective": 0.2520487581658763,
+              "after_objective": 0.15206514206861382,
+              "candidate_payload_bytes": 542720,
+              "payload_bytes": 542720,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            },
+            {
+              "round": 1,
+              "component": "correction",
+              "before_objective": 0.15206514206861382,
+              "candidate_objective": 0.15206514206861382,
+              "after_objective": 0.15206514206861382,
+              "candidate_payload_bytes": 542720,
+              "payload_bytes": 542720,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            }
+          ]
+        },
+        {
+          "layer": 6,
+          "projection": "gate_up",
+          "fit_seconds": 3.972101500025019,
+          "initial_objective": 0.09474704349864661,
+          "final_objective": 0.09474704349864661,
+          "objective_delta": 0.0,
+          "objective_normalizer": 3975.178954576064,
+          "initial_payload_bytes": 1338368,
+          "payload_bytes": 1338368,
+          "order": "base-first",
+          "rounds": 1,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 2,
+          "accepted_updates": 0,
+          "steps": [
+            {
+              "round": 1,
+              "component": "base",
+              "before_objective": 0.09474704349864661,
+              "candidate_objective": 0.20683707602600643,
+              "after_objective": 0.09474704349864661,
+              "candidate_payload_bytes": 1338368,
+              "payload_bytes": 1338368,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            },
+            {
+              "round": 1,
+              "component": "correction",
+              "before_objective": 0.09474704349864661,
+              "candidate_objective": 0.09474704349864661,
+              "after_objective": 0.09474704349864661,
+              "candidate_payload_bytes": 1338368,
+              "payload_bytes": 1338368,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            }
+          ]
+        },
+        {
+          "layer": 6,
+          "projection": "down",
+          "fit_seconds": 3.313530899991747,
+          "initial_objective": 0.15564119597085777,
+          "final_objective": 0.15564119597085777,
+          "objective_delta": 0.0,
+          "objective_normalizer": 1970.613020391885,
+          "initial_payload_bytes": 542720,
+          "payload_bytes": 542720,
+          "order": "base-first",
+          "rounds": 1,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 2,
+          "accepted_updates": 0,
+          "steps": [
+            {
+              "round": 1,
+              "component": "base",
+              "before_objective": 0.15564119597085777,
+              "candidate_objective": 0.2585117704462022,
+              "after_objective": 0.15564119597085777,
+              "candidate_payload_bytes": 542720,
+              "payload_bytes": 542720,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            },
+            {
+              "round": 1,
+              "component": "correction",
+              "before_objective": 0.15564119597085777,
+              "candidate_objective": 0.15564119597085777,
+              "after_objective": 0.15564119597085777,
+              "candidate_payload_bytes": 542720,
+              "payload_bytes": 542720,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            }
+          ]
+        },
+        {
+          "layer": 7,
+          "projection": "gate_up",
+          "fit_seconds": 3.647906600002898,
+          "initial_objective": 0.0766437930954266,
+          "final_objective": 0.0766437930954266,
+          "objective_delta": 0.0,
+          "objective_normalizer": 4662.974785313264,
+          "initial_payload_bytes": 1338368,
+          "payload_bytes": 1338368,
+          "order": "base-first",
+          "rounds": 1,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 2,
+          "accepted_updates": 0,
+          "steps": [
+            {
+              "round": 1,
+              "component": "base",
+              "before_objective": 0.0766437930954266,
+              "candidate_objective": 0.18123372959934592,
+              "after_objective": 0.0766437930954266,
+              "candidate_payload_bytes": 1338368,
+              "payload_bytes": 1338368,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            },
+            {
+              "round": 1,
+              "component": "correction",
+              "before_objective": 0.0766437930954266,
+              "candidate_objective": 0.0766437930954266,
+              "after_objective": 0.0766437930954266,
+              "candidate_payload_bytes": 1338368,
+              "payload_bytes": 1338368,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            }
+          ]
+        },
+        {
+          "layer": 7,
+          "projection": "down",
+          "fit_seconds": 3.071521900012158,
+          "initial_objective": 0.15149721039816025,
+          "final_objective": 0.15149721039816025,
+          "objective_delta": 0.0,
+          "objective_normalizer": 2063.5577452795383,
+          "initial_payload_bytes": 542720,
+          "payload_bytes": 542720,
+          "order": "base-first",
+          "rounds": 1,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 2,
+          "accepted_updates": 0,
+          "steps": [
+            {
+              "round": 1,
+              "component": "base",
+              "before_objective": 0.15149721039816025,
+              "candidate_objective": 0.24886272712978785,
+              "after_objective": 0.15149721039816025,
+              "candidate_payload_bytes": 542720,
+              "payload_bytes": 542720,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            },
+            {
+              "round": 1,
+              "component": "correction",
+              "before_objective": 0.15149721039816025,
+              "candidate_objective": 0.15149721039816025,
+              "after_objective": 0.15149721039816025,
+              "candidate_payload_bytes": 542720,
+              "payload_bytes": 542720,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            }
+          ]
+        },
+        {
+          "layer": 8,
+          "projection": "gate_up",
+          "fit_seconds": 4.496670099993935,
+          "initial_objective": 0.05955436056507708,
+          "final_objective": 0.05955436056507708,
+          "objective_delta": 0.0,
+          "objective_normalizer": 5618.752626596649,
+          "initial_payload_bytes": 1338368,
+          "payload_bytes": 1338368,
+          "order": "base-first",
+          "rounds": 1,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 2,
+          "accepted_updates": 0,
+          "steps": [
+            {
+              "round": 1,
+              "component": "base",
+              "before_objective": 0.05955436056507708,
+              "candidate_objective": 0.16089348542511453,
+              "after_objective": 0.05955436056507708,
+              "candidate_payload_bytes": 1338368,
+              "payload_bytes": 1338368,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            },
+            {
+              "round": 1,
+              "component": "correction",
+              "before_objective": 0.05955436056507708,
+              "candidate_objective": 0.05955436056507708,
+              "after_objective": 0.05955436056507708,
+              "candidate_payload_bytes": 1338368,
+              "payload_bytes": 1338368,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            }
+          ]
+        },
+        {
+          "layer": 8,
+          "projection": "down",
+          "fit_seconds": 3.682615000026999,
+          "initial_objective": 0.12035215788060251,
+          "final_objective": 0.12035215788060251,
+          "objective_delta": 0.0,
+          "objective_normalizer": 2298.106007069061,
+          "initial_payload_bytes": 542720,
+          "payload_bytes": 542720,
+          "order": "base-first",
+          "rounds": 1,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 2,
+          "accepted_updates": 0,
+          "steps": [
+            {
+              "round": 1,
+              "component": "base",
+              "before_objective": 0.12035215788060251,
+              "candidate_objective": 0.21334951243563774,
+              "after_objective": 0.12035215788060251,
+              "candidate_payload_bytes": 542720,
+              "payload_bytes": 542720,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            },
+            {
+              "round": 1,
+              "component": "correction",
+              "before_objective": 0.12035215788060251,
+              "candidate_objective": 0.12035215788060251,
+              "after_objective": 0.12035215788060251,
+              "candidate_payload_bytes": 542720,
+              "payload_bytes": 542720,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            }
+          ]
+        },
+        {
+          "layer": 9,
+          "projection": "gate_up",
+          "fit_seconds": 3.5871501000074204,
+          "initial_objective": 0.05186326957780558,
+          "final_objective": 0.05186326957780558,
+          "objective_delta": 0.0,
+          "objective_normalizer": 5571.077560772742,
+          "initial_payload_bytes": 1338368,
+          "payload_bytes": 1338368,
+          "order": "base-first",
+          "rounds": 1,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 2,
+          "accepted_updates": 0,
+          "steps": [
+            {
+              "round": 1,
+              "component": "base",
+              "before_objective": 0.05186326957780558,
+              "candidate_objective": 0.1468885548517529,
+              "after_objective": 0.05186326957780558,
+              "candidate_payload_bytes": 1338368,
+              "payload_bytes": 1338368,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            },
+            {
+              "round": 1,
+              "component": "correction",
+              "before_objective": 0.05186326957780558,
+              "candidate_objective": 0.05186326957780558,
+              "after_objective": 0.05186326957780558,
+              "candidate_payload_bytes": 1338368,
+              "payload_bytes": 1338368,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            }
+          ]
+        },
+        {
+          "layer": 9,
+          "projection": "down",
+          "fit_seconds": 2.7911287000169978,
+          "initial_objective": 0.08543027024757308,
+          "final_objective": 0.08543027024757308,
+          "objective_delta": 0.0,
+          "objective_normalizer": 2503.236800648748,
+          "initial_payload_bytes": 542720,
+          "payload_bytes": 542720,
+          "order": "base-first",
+          "rounds": 1,
+          "ranks": [
+            128,
+            128
+          ],
+          "attempted_updates": 2,
+          "accepted_updates": 0,
+          "steps": [
+            {
+              "round": 1,
+              "component": "base",
+              "before_objective": 0.08543027024757308,
+              "candidate_objective": 0.1645508333149487,
+              "after_objective": 0.08543027024757308,
+              "candidate_payload_bytes": 542720,
+              "payload_bytes": 542720,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            },
+            {
+              "round": 1,
+              "component": "correction",
+              "before_objective": 0.08543027024757308,
+              "candidate_objective": 0.08543027024757308,
+              "after_objective": 0.08543027024757308,
+              "candidate_payload_bytes": 542720,
+              "payload_bytes": 542720,
+              "accepted": false,
+              "ranks": [
+                128,
+                128
+              ],
+              "candidate_ranks": [
+                128,
+                128
+              ],
+              "reason": "objective_not_improved"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "matched_feedback_pairs": {
+    "feedback_vq16_r0": {
+      "baseline": "nonexpert_int4_hybrid_base_first_vq1x16",
+      "passed": true,
+      "matched_resident_payload": true,
+      "matched_serialized_bytes": true,
+      "matched_nonexpert_content": true,
+      "requires_identical_serialized_bytes": true,
+      "baseline_bytes": {
+        "expert_payload_bytes_independent": 18810880,
+        "nonexpert_payload_bytes": 15561216,
+        "full_model_payload_bytes": 34372096,
+        "expert_serialized_bytes": 18859760,
+        "nonexpert_serialized_weight_files_bytes": 15575120,
+        "full_model_weight_files_bytes": 34434880
+      },
+      "feedback_bytes": {
+        "expert_payload_bytes_independent": 18810880,
+        "nonexpert_payload_bytes": 15561216,
+        "full_model_payload_bytes": 34372096,
+        "expert_serialized_bytes": 18859760,
+        "nonexpert_serialized_weight_files_bytes": 15575120,
+        "full_model_weight_files_bytes": 34434880
+      },
+      "feedback_minus_baseline_quality": {
+        "nll": 0.15849483013153076,
+        "perplexity": 81.8943479287085,
+        "kl_teacher_mean": 0.20084822177886963,
+        "top1_teacher_agreement": -0.0439453125
+      }
+    },
+    "feedback_vq16_r1": {
+      "baseline": "nonexpert_int4_hybrid_base_first_vq1x16",
+      "passed": true,
+      "matched_resident_payload": true,
+      "matched_serialized_bytes": true,
+      "matched_nonexpert_content": true,
+      "requires_identical_serialized_bytes": true,
+      "baseline_bytes": {
+        "expert_payload_bytes_independent": 18810880,
+        "nonexpert_payload_bytes": 15561216,
+        "full_model_payload_bytes": 34372096,
+        "expert_serialized_bytes": 18859760,
+        "nonexpert_serialized_weight_files_bytes": 15575120,
+        "full_model_weight_files_bytes": 34434880
+      },
+      "feedback_bytes": {
+        "expert_payload_bytes_independent": 18810880,
+        "nonexpert_payload_bytes": 15561216,
+        "full_model_payload_bytes": 34372096,
+        "expert_serialized_bytes": 18859760,
+        "nonexpert_serialized_weight_files_bytes": 15575120,
+        "full_model_weight_files_bytes": 34434880
+      },
+      "feedback_minus_baseline_quality": {
+        "nll": 0.15849483013153076,
+        "perplexity": 81.8943479287085,
+        "kl_teacher_mean": 0.20084822177886963,
+        "top1_teacher_agreement": -0.0439453125
+      }
+    }
+  },
+  "failures": [],
+  "limitations": [
+    "Official validation offsets (1541,1669) per partition, 1024 English WikiText targets; no test access in this study.",
+    "All compressed variants share the same packed nonexpert objects/content; calibration captured after their installation.",
+    "Alternation diagnostics measure regularized train activation reconstruction only; per-expert initialization feedback gate statistics are not retained.",
+    "Whole-model payload is unique stored weights; serialized sum excludes runtime buffers and an executable archive manifest.",
+    "RSS observations include original experts, teacher and calibration buffers; transient peaks can be missed.",
+    "Timing is CPU reference, true cached decode excluding initial prefill, no fused-kernel inference claim."
+  ],
+  "nonexpert_policy": {
+    "packed_module_names": [
+      "lm_head",
+      "model.embed_tokens",
+      "model.layers.0.self_attn.k_proj",
+      "model.layers.0.self_attn.o_proj",
+      "model.layers.0.self_attn.q_proj",
+      "model.layers.0.self_attn.v_proj",
+      "model.layers.1.self_attn.k_proj",
+      "model.layers.1.self_attn.o_proj",
+      "model.layers.1.self_attn.q_proj",
+      "model.layers.1.self_attn.v_proj",
+      "model.layers.2.self_attn.k_proj",
+      "model.layers.2.self_attn.o_proj",
+      "model.layers.2.self_attn.q_proj",
+      "model.layers.2.self_attn.v_proj",
+      "model.layers.3.self_attn.k_proj",
+      "model.layers.3.self_attn.o_proj",
+      "model.layers.3.self_attn.q_proj",
+      "model.layers.3.self_attn.v_proj",
+      "model.layers.4.self_attn.k_proj",
+      "model.layers.4.self_attn.o_proj",
+      "model.layers.4.self_attn.q_proj",
+      "model.layers.4.self_attn.v_proj",
+      "model.layers.5.self_attn.k_proj",
+      "model.layers.5.self_attn.o_proj",
+      "model.layers.5.self_attn.q_proj",
+      "model.layers.5.self_attn.v_proj",
+      "model.layers.6.self_attn.k_proj",
+      "model.layers.6.self_attn.o_proj",
+      "model.layers.6.self_attn.q_proj",
+      "model.layers.6.self_attn.v_proj",
+      "model.layers.7.self_attn.k_proj",
+      "model.layers.7.self_attn.o_proj",
+      "model.layers.7.self_attn.q_proj",
+      "model.layers.7.self_attn.v_proj",
+      "model.layers.8.self_attn.k_proj",
+      "model.layers.8.self_attn.o_proj",
+      "model.layers.8.self_attn.q_proj",
+      "model.layers.8.self_attn.v_proj",
+      "model.layers.9.self_attn.k_proj",
+      "model.layers.9.self_attn.o_proj",
+      "model.layers.9.self_attn.q_proj",
+      "model.layers.9.self_attn.v_proj"
+    ],
+    "actual_tied_embedding_and_head": false,
+    "encoded_weight_tables": 42,
+    "min_linear_elements": 4096,
+    "quant_group_size": 64,
+    "head_chunk_rows": 32768,
+    "policy": "input/output matrix and eligible outside-MoE linears INT4; routers, norms and other tensors unchanged"
+  },
+  "nonexpert_pack_seconds": 0.3700818000070285,
+  "fixed_nonexperts": {
+    "raw_weight_bytes": 155136,
+    "raw_weight_bytes_by_dtype": {
+      "torch.float32": 155136
+    },
+    "packed_weight_bytes": 15406080,
+    "weight_storage_bytes": 15561216,
+    "additional_model_buffer_bytes": 192,
+    "unique_encoded_weight_tables": 42,
+    "weight_note": "actual unique backing tensor storage; tied tables and aliased buffers counted once",
+    "serialized_weight_files_bytes": 15575120,
+    "content_sha256": "db13bd2fc0dd063758a6064e492f12ff728f0e28fe2b7ab7a8e23b13004617b1"
+  },
+  "calibration_coverage": {
+    "sample_cap_per_expert": 768,
+    "experts": 80,
+    "covered_experts": 80,
+    "rare_lt8_samples": 2,
+    "clipped_experts": 71,
+    "routed_total": 163840,
+    "retained_total": 57310,
+    "samples_per_expert": {
+      "min": 5,
+      "median": 768.0,
+      "max": 768
+    },
+    "capture_payload_bytes": 264313720,
+    "layers": [
+      {
+        "routed_rows": [
+          4558,
+          160,
+          5,
+          858,
+          531,
+          2078,
+          5,
+          8189
+        ],
+        "retained_rows": [
+          768,
+          160,
+          5,
+          768,
+          531,
+          768,
+          5,
+          768
+        ],
+        "missing_experts": [],
+        "bytes": 17401076
+      },
+      {
+        "routed_rows": [
+          688,
+          1308,
+          7311,
+          1041,
+          1255,
+          2675,
+          971,
+          1135
+        ],
+        "retained_rows": [
+          688,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768
+        ],
+        "missing_experts": [],
+        "bytes": 27967168
+      },
+      {
+        "routed_rows": [
+          1602,
+          1617,
+          2485,
+          1503,
+          3843,
+          2491,
+          1822,
+          1021
+        ],
+        "retained_rows": [
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768
+        ],
+        "missing_experts": [],
+        "bytes": 28336128
+      },
+      {
+        "routed_rows": [
+          2102,
+          1673,
+          1544,
+          1501,
+          1136,
+          2166,
+          2992,
+          3270
+        ],
+        "retained_rows": [
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768
+        ],
+        "missing_experts": [],
+        "bytes": 28336128
+      },
+      {
+        "routed_rows": [
+          1644,
+          1081,
+          1326,
+          3035,
+          1893,
+          1278,
+          5145,
+          982
+        ],
+        "retained_rows": [
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768
+        ],
+        "missing_experts": [],
+        "bytes": 28336128
+      },
+      {
+        "routed_rows": [
+          1155,
+          1097,
+          2808,
+          4396,
+          1726,
+          1258,
+          1314,
+          2630
+        ],
+        "retained_rows": [
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768
+        ],
+        "missing_experts": [],
+        "bytes": 28336128
+      },
+      {
+        "routed_rows": [
+          4196,
+          919,
+          1091,
+          665,
+          3670,
+          3754,
+          1145,
+          944
+        ],
+        "retained_rows": [
+          768,
+          768,
+          768,
+          665,
+          768,
+          768,
+          768,
+          768
+        ],
+        "missing_experts": [],
+        "bytes": 27861092
+      },
+      {
+        "routed_rows": [
+          1896,
+          4164,
+          791,
+          1437,
+          3670,
+          1118,
+          1530,
+          1778
+        ],
+        "retained_rows": [
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768,
+          768
+        ],
+        "missing_experts": [],
+        "bytes": 28336128
+      },
+      {
+        "routed_rows": [
+          2848,
+          2112,
+          292,
+          4992,
+          1445,
+          813,
+          2665,
+          1217
+        ],
+        "retained_rows": [
+          768,
+          768,
+          292,
+          768,
+          768,
+          768,
+          768,
+          768
+        ],
+        "missing_experts": [],
+        "bytes": 26140816
+      },
+      {
+        "routed_rows": [
+          1354,
+          7596,
+          1621,
+          390,
+          1363,
+          1137,
+          2877,
+          46
+        ],
+        "retained_rows": [
+          768,
+          768,
+          768,
+          390,
+          768,
+          768,
+          768,
+          46
+        ],
+        "missing_experts": [],
+        "bytes": 23262928
+      }
+    ],
+    "forward_scope": "transformer backbone after packing nonexperts, without output head",
+    "capture_seconds": 14.042475399997784,
+    "nonexpert_content_sha256": "db13bd2fc0dd063758a6064e492f12ff728f0e28fe2b7ab7a8e23b13004617b1"
+  },
+  "feedback_initialization_parity": {
+    "matched_initial_objectives_bytes_and_ranks": true,
+    "banks": 20
+  }
+}

@@ -84,6 +84,10 @@ With these verified dimensions, group size 16, INT4 shared factors, rank 128, K2
 
 The near-20 GB hybrid scenario therefore requires both a much lower-rate base and compressed nonexperts. No quality or runtime result for this checkpoint is established by the sizing calculation.
 
+### Text-only GGUF budget
+
+The user's 53.4 GB baseline matches the published [MXFP4_MOE text GGUF](https://huggingface.co/loom-fun/NemoChonk-Nano-95B-A7B-Preview-GGUF/tree/64d2042e3ac9b91ec9b0db412442d1ec0706d785). Its exact file size is 53,382,550,176 bytes; the converter reports 28 routed banks in the text model and separate MTP (3.53 GB) and vision (3.38 GB) files. Using the verified expert geometry, the 28 main banks account for 47.916 GB of MXFP4 payload. Replacing only these with the VQ16 + rank128 representation gives a calculated text-only payload of about **18.96 GB**, including the unchanged GGUF remainder. Including compressed MTP and unchanged vision gives about 24.64 GB. The latter estimates assume the same logical expert geometry, existing nonexpert contents and negligible new container overhead. Actual Nano quality at that rate remains to be measured.
+
 ## Experiment design
 
 1. **Baseline.** Load the same pinned trained checkpoint, run its normal evaluation and verify that the reference adapter is equivalent before transforming its weights.

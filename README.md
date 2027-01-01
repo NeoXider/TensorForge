@@ -89,9 +89,13 @@ On a second 1,024-target validation span, the ordinary VQ4 + rank128 hybrid reac
 
 With the remaining eligible weights also packed to INT4, the complete TinyMoE payload was 53.16 MB / PPL 182.76 for full INT4, 47.52 MB / PPL 186.19 for VQ4 + rank128 (10.6% additional byte reduction, teacher top-1 77.9% versus 83.1%), and 34.37 MB / PPL 269.69 for VQ16 + rank128. The lower-rate variant missed the fidelity target. [Complete-weight experiment](results/benchmark_vector_full_weight_cpu.json).
 
+On a new 1,024-target validation span, full INT4 reached PPL 283.75. The ordinary VQ16 + rank128 hybrid gave 476.83 and the inverse-Cholesky feedback variant gave 558.73 at the identical 34.37 MB full payload. None of the 40 proposed alternating updates improved the train-only objective, so the refined variant retained the feedback initialization. [Raw matched-byte results](results/benchmark_feedback_full_weight_cpu.json) · [Methodology](docs/feedback-methodology.md).
+
 On Granite 1.3B, replacing just layer 0 preserved the other 23 layers and the router. The selected INT4 bank used 26.74 MB / PPL 33.82, and VQ4 + rank128 used 19.45 MB / PPL 36.58 on 256 validation targets. This is a partial-model transfer evaluation. [Granite selected-layer report](results/benchmark_granite_vector_layer0_cpu.json).
 
 The [pinned Nano header-based sizing model](docs/research.md#verified-official-checkpoint-layout) accounts for all 29 routed banks including MTP. With idealized INT4 nonexperts, a VQ16 + rank128 hybrid would require about 17.72 GB of weights; that low-rate variant's quality is unverified.
+
+The published 53.38 GB Nano text-only GGUF uses 28 routed banks. Retaining its existing nonexpert remainder and applying VQ16 + rank128 to those banks gives an illustrative text payload of 18.96 GB. [Text-only sizing](docs/research.md#text-only-gguf-budget).
 
 ### Native CPU lookup pilot
 
