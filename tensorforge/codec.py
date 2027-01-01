@@ -280,7 +280,8 @@ class SharedBasis:
         projected = F.linear(x, _matrix_dtype(basis, x.dtype))
         return F.linear(projected, _matrix_dtype(coeff, x.dtype))
 
-    def save(self, path: str | PathLike[str]) -> None:
+    def tensor_state(self) -> tuple[dict[str, torch.Tensor], dict]:
+        """Return the existing shared-basis v1 tensor and metadata layout."""
         tensors: dict[str, torch.Tensor] = {}
 
         def add(name: str, matrix: Matrix) -> None:
@@ -294,23 +295,27 @@ class SharedBasis:
             add(f"g{idx}.basis", group.basis)
             for expert, coeff in enumerate(group.coefficients):
                 add(f"g{idx}.e{expert}", coeff)
-        _save_safetensors(
-            path, tensors,
-            {
-                "format": "tensorforge-shared-basis-v1",
-                "shape": self.shape,
-                "rank": self.rank,
-                "group_size": self.group_size,
-                "quantize": self.quantize,
-                "quant_group_size": self.quant_group_size,
-            },
-        )
+        return tensors, {
+            "format": "tensorforge-shared-basis-v1",
+            "shape": self.shape,
+            "rank": self.rank,
+            "group_size": self.group_size,
+            "quantize": self.quantize,
+            "quant_group_size": self.quant_group_size,
+        }
+
+    def save(self, path: str | PathLike[str]) -> None:
+        tensors, info = self.tensor_state()
+        _save_safetensors(path, tensors, info)
 
     @classmethod
-    def load(cls, path: str | PathLike[str], device: torch.device | str = "cpu") -> SharedBasis:
-        data, info = _load_safetensors(path)
-        if info.get("format") != "tensorforge-shared-basis-v1":
+    def from_tensor_state(cls, tensors: dict[str, torch.Tensor], info: dict) -> SharedBasis:
+        """Validate and restore the v1 payload without modifying caller state."""
+        if not isinstance(info, dict) or info.get("format") != "tensorforge-shared-basis-v1":
             raise ValueError("not a TensorForge shared basis payload")
+        fields = {"format", "shape", "rank", "group_size", "quantize", "quant_group_size"}
+        if set(info) != fields:
+            raise ValueError("invalid shared basis metadata")
         shape = _shape_tuple(info.get("shape"), ndim=3)
         rank, group_size = info["rank"], info["group_size"]
         quantize, quant_group_size = info["quantize"], info["quant_group_size"]
@@ -320,19 +325,32 @@ class SharedBasis:
         if type(quantize) is not bool:
             raise ValueError("quantize must be boolean")
 
-        def read(name: str, dims: tuple[int, int]) -> Matrix:
-            if not quantize:
-                return data.pop(name)
-            packed = PackedInt4(
-                data.pop(name + ".codes"),
-                data.pop(name + ".scales"),
-                dims,
-                quant_group_size,
-            )
-            _check_scales(packed.scales)
-            return packed
-
         experts, out, inp = shape
+        group_count = (experts + group_size - 1) // group_size
+        if not isinstance(tensors, dict) or len(tensors) != (experts + group_count) * (2 if quantize else 1):
+            raise ValueError("unexpected shared basis tensor count")
+        if any(not isinstance(value, torch.Tensor) for value in tensors.values()):
+            raise ValueError("shared basis state must contain tensors")
+        data = dict(tensors)
+
+        def read(name: str, dims: tuple[int, int]) -> Matrix:
+            try:
+                if quantize:
+                    packed = PackedInt4(
+                        data.pop(name + ".codes"),
+                        data.pop(name + ".scales"),
+                        dims,
+                        quant_group_size,
+                    )
+                    _check_scales(packed.scales)
+                    return packed
+                matrix = data.pop(name)
+            except KeyError as exc:
+                raise ValueError(f"missing shared basis tensor: {name}") from exc
+            if tuple(matrix.shape) != dims or matrix.dtype != torch.float16 or not torch.isfinite(matrix).all().item():
+                raise ValueError("invalid FP16 shared factor")
+            return matrix
+
         groups: list[BasisGroup] = []
         for idx, start in enumerate(range(0, experts, group_size)):
             num = min(group_size, experts - start)
@@ -342,7 +360,12 @@ class SharedBasis:
             groups.append(BasisGroup(basis, coefficients))
         if data:
             raise ValueError("unexpected tensors in shared basis payload")
-        return cls(shape, rank, group_size, quantize, quant_group_size, tuple(groups)).to(device)
+        return cls(shape, rank, group_size, quantize, quant_group_size, tuple(groups))
+
+    @classmethod
+    def load(cls, path: str | PathLike[str], device: torch.device | str = "cpu") -> SharedBasis:
+        tensors, info = _load_safetensors(path)
+        return cls.from_tensor_state(tensors, info).to(device)
 
 
 def _group_basis(weights: torch.Tensor, rank: int) -> torch.Tensor:

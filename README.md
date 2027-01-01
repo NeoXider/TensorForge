@@ -71,6 +71,20 @@ With 8192 train calibration tokens and 2048 validation targets, the preselected 
 
 On the pinned Granite instruct checkpoint, two fixed texts (55 scored targets) gave BF16 original 2669.26 MB / PPL 16.78, expert INT4 895.07 MB / PPL 24.22, and shared rank128 380.35 MB / PPL 1,193,589.88 with zero teacher top-1 agreement. The unmodified adapter matched original logits exactly. Rank128 compressed the original expert tensors dramatically but was unusable on this functional smoke. Two CPU threads, one timing repeat, fixed BF16 nonexperts; no general quality conclusion from two texts. [Actual larger-model report](results/benchmark_granite_cpu_smoke.json).
 
+### Full-shape vector codebooks and rank-128 correction
+
+On 1,024 new WikiText-2 validation targets, with unchanged FP32 nonexpert weights and three CPU timing repeats:
+
+| Method | Experts (MB) | Full payload (MB) | PPL ↓ | Teacher top-1 ↑ | Cached decode (tok/s) ↑ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| FP32 | 283.12 | 399.27 | 236.95 | 100.0% | 47.73 |
+| Expert INT4 | 37.60 | 153.76 | 240.66 | 88.1% | 16.53 |
+| Shared QR rank128 | 12.01 | 128.17 | 570.61 | 48.0% | 23.40 |
+| VQ, 4-D vectors | 19.95 | 136.10 | 274.65 | 65.0% | 6.74 |
+| VQ, 4-D vectors + rank128 | 31.96 | 148.11 | 252.56 | 81.1% | 5.47 |
+
+The hybrid reduced expert payload by 15.0% at +4.94% perplexity versus INT4 (teacher KL 0.0784 vs 0.0256). Full payload fell by 3.7% and reference decoding was slower. These are exploratory text metrics. [All ten configurations](results/benchmark_vector_correction_cpu.json) · [Methodology](docs/vector-correction-methodology.md).
+
 ## Experiment tools
 
 - [Granite 1.3B transfer slice](results/benchmark_granite_slice_cpu.json): all 32 expert down projections and router, raw BF16 33.62 MB, INT4 8.98 MB (relative SSE 0.0124), shared rank128 2.57 MB (SSE 0.5948). This verifies another architecture's tensor codec, without full-model quality evidence.

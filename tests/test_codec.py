@@ -134,6 +134,32 @@ def test_shared_basis_safetensors_round_trip(tmp_path, quantize):
         torch.testing.assert_close(loaded.apply(idx, x), codec.apply(idx, x), rtol=0, atol=0)
 
 
+@pytest.mark.parametrize("quantize", [False, True])
+def test_shared_basis_tensor_state_v1_layout_and_validation(quantize):
+    codec = factorize_group(torch.randn(3, 5, 7, generator=torch.Generator().manual_seed(7)),
+                            rank=2, group_size=2, quantize=quantize, quant_group_size=3)
+    tensors, info = codec.tensor_state()
+    names = {"g0.basis", "g0.e0", "g0.e1", "g1.basis", "g1.e0"}
+    expected_names = {f"{name}.{suffix}" for name in names for suffix in ("codes", "scales")} if quantize else names
+    assert set(tensors) == expected_names
+    assert info == {"format": "tensorforge-shared-basis-v1", "shape": (3, 5, 7), "rank": 2,
+                    "group_size": 2, "quantize": quantize, "quant_group_size": 3}
+    loaded = SharedBasis.from_tensor_state(tensors, info)
+    assert set(tensors) == expected_names and loaded.nbytes == codec.nbytes
+    torch.testing.assert_close(loaded.expert_weight(2), codec.expert_weight(2), rtol=0, atol=0)
+    with pytest.raises(ValueError, match="not a TensorForge"):
+        SharedBasis.from_tensor_state(tensors, {**info, "format": "wrong"})
+    with pytest.raises(ValueError, match="tensor count"):
+        SharedBasis.from_tensor_state({**tensors, "extra": torch.zeros(1)}, info)
+    bad = dict(tensors)
+    if quantize:
+        bad["g0.basis.scales"] = torch.zeros_like(bad["g0.basis.scales"])
+    else:
+        bad["g0.basis"] = torch.full_like(bad["g0.basis"], float("nan"))
+    with pytest.raises(ValueError):
+        SharedBasis.from_tensor_state(bad, info)
+
+
 def test_int4_safetensors_round_trip(tmp_path):
     codec = pack_int4(torch.randn(5, 9), group_size=7)
     path = tmp_path / "weights.safetensors"
