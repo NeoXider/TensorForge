@@ -185,6 +185,53 @@ contribute 1,024 scored targets. The official test split is never read.
 py -3.13 -B -m benchmarks.benchmark_hybrid_healing --initial oriented-vq8-vq16 --train-steps 256 --stream-teacher --out results/benchmark_hybrid_healing_oriented_256_cpu.json
 ```
 
+### Experimental 10 GB rate targets
+
+The [matched Nano GGUF group experiment](../results/benchmark_gguf_group_archive_cpu.json)
+estimated 9.86 GB of text weights for VQ32 and 8.48 GB for VQ64, from
+measured group payloads with 16 experts, rank 128 and scale groups of 256
+input coordinates. Source-relative weight SSE was 0.765–0.772 and
+0.872–0.877 respectively. These estimates motivate lower-rate TinyMoE
+quality recovery experiments with the existing train-only activation-aware
+residual fit and fixed-index QAT. TinyMoE retains its original expert
+group size of four and factor quantization group size of 64.
+
+| Experimental initial codec | VQ width | Stages | Ideal index bits per weight |
+|---|---:|---:|---:|
+| `oriented-vq32-sg256` | 32 | 1 | 0.25 |
+| `oriented-vq64x2-sg256` | 64 | 2 | 0.25 |
+| `oriented-vq64-sg256` | 64 | 1 | 0.125 |
+
+Both banks use the specified VQ width and scale groups of 256; the gate/up
+correction has output orientation and the down correction has input
+orientation. The two-stage VQ64 mode has the same ideal index rate as
+one-stage VQ32, with a different dictionary cost. Actual stored payloads
+include scales, dictionary, padding, factors and fixed packed nonexperts.
+The report checks the initial codec settings and verifies exact geometry,
+fixed index hashes and packed/serialized weight bytes after export.
+
+```powershell
+py -3.13 -B -m benchmarks.benchmark_hybrid_healing --initial oriented-vq32-sg256 --train-steps 128 --stream-teacher --train-device cpu --out results/benchmark_hybrid_healing_vq32_sg256_cpu.json
+py -3.13 -B -m benchmarks.benchmark_hybrid_healing --initial oriented-vq64x2-sg256 --train-steps 128 --stream-teacher --train-device cpu --out results/benchmark_hybrid_healing_vq64x2_sg256_cpu.json
+```
+
+These are explicit exploratory modes, also available with the fixed
+256-update schedule. They reuse the earlier orientation validation offsets
+(2312, 2440), while the official test split remains untouched. The adaptive
+allocator continues to use its original four-mode candidate universe.
+The target of retaining at least 70% of source-model quality requires matched
+task scores on a later held-out evaluation; teacher KL, agreement and
+perplexity are intermediate prediction-quality measurements.
+
+In the completed VQ32 run, ordinary packed deployment bytes remained exactly
+fixed. The separate exact scale-index audit changed the indexed VQ base payload
+from 3,037,322 to 3,037,442 bytes (+120 bytes); the adaptive CUDA run changed
+it by +280 bytes. Future fixed-budget QAT for indexed-scale archives must
+constrain scale-table cardinalities and check the actual indexed serialization
+after export.
+
+### Adaptive allocation
+
 An adaptive study instead supplies an explicit completed allocation report
 for the same pinned model. The receipt must contain ten ordered oriented
 layer modes, a measured expert budget, selected/full-model resident and

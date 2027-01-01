@@ -2,7 +2,7 @@
 
 This benchmark opens existing complete two-projection Nano GGUF overlays and compares their actual stored codec representation. It never refits the hybrid variants. A complete local source GGUF is required for all source identity checks and local weight/projection metrics. A `.part` download is rejected.
 
-The variants must contain the same paired up/down tensors from one layer, the same ordered expert IDs, source offsets/lengths/hashes, rank, orientation, and matched remaining fitting settings. Vector block width and scale-group width can differ. In the current experiment VQ8, VQ32 and optional VQ64 use the same 16 experts and rank 128. Scale-group 256 is the number of adjacent input coordinates sharing a scale; it does not change expert group size.
+The variants must contain the same paired up/down tensors from one layer, the same ordered expert IDs, source offsets/lengths/hashes, rank, orientation, and matched remaining fitting settings. Vector block width, scale-group width and stage count can differ. For example, VQ32 with one stage and VQ64 with two stages have the same nominal code-index bit rate when their codebook size is the same; actual payload bytes include dictionaries, scales and factors and are reported separately. In the current experiment VQ8, VQ32 and optional VQ64 use the same 16 experts and rank 128. Scale-group 256 is the number of adjacent input coordinates sharing a scale; expert group size remains 16.
 
 ```powershell
 . .\.local\tensorforge-temp.ps1

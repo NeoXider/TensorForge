@@ -70,12 +70,12 @@ def matched_overlays(overlays):
     pairs = {}
     for label, opened in overlays.items():
         layer, pair = pair_receipts(opened)
-        # Rate-dependent VQ geometry may differ. All selected source geometry,
+        # Rate-dependent VQ block/scale widths and stage count may differ. All selected source geometry,
         # source hashes, correction rank and fitting conditions remain matched.
         receipt_keys = ("tensor_name", "expert_ids", "orientation", "shape", "rank", "actual_ranks",
                         "source_offset", "source_payload_bytes", "source_sha256")
         plan_keys = ("quant_group_size", "oversample", "power_iterations", "seed", "sample_size", "iterations",
-                     "chunk_size", "row_chunk", "codebook_size", "stages", "index_scales")
+                     "chunk_size", "row_chunk", "codebook_size", "index_scales")
         identity = (opened.manifest["source"], opened.manifest["catalog"], layer,
                     tuple(({key: pair[projection][1][key] for key in receipt_keys},
                            {key: getattr(pair[projection][0], key) for key in plan_keys}) for projection in ("up", "down")))

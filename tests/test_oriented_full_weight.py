@@ -64,6 +64,10 @@ def test_cli_modes_fixed_controls_and_output_paths(monkeypatch, tmp_path):
     assert bench.select_modes("oriented_vq8_vq16") == [*bench.REQUIRED_MODES, "oriented_vq8_vq16"]
     assert bench.select_modes("oriented_vq8_vq8,oriented_vq16_vq16") == [
         *bench.REQUIRED_MODES, "oriented_vq16_vq16", "oriented_vq8_vq8"]
+    assert not set(bench.EXTREME_ORIENTED_MODES).intersection(bench.MODES)
+    assert not set(bench.EXTREME_ORIENTED_MODES).intersection(bench.nano_arithmetic()["estimates"])
+    assert bench.select_modes("oriented_vq64x2_sg256,oriented_vq32_sg256") == [
+        *bench.REQUIRED_MODES, "oriented_vq32_sg256", "oriented_vq64x2_sg256"]
     for args in (["--modes", "oriented_vq8_vq16,oriented_vq8_vq16"], ["--modes", "invalid"],
                  ["--rank", "7"], ["--out", str(tmp_path / "outside.json")], ["--download"]):
         with pytest.raises(SystemExit) as exc:
@@ -96,15 +100,26 @@ def capture():
     return SimpleNamespace(inputs=lambda: (gate, down))
 
 
-@pytest.mark.parametrize("name", list(bench.ORIENTED_MODES))
+@pytest.mark.parametrize("name", bench.ALL_ORIENTED_MODES)
 def test_actual_mixed_codec_roundtrip_routes_and_byte_accounting(name, tmp_path):
     original = Experts()
     compact, records = bench.build_variant(name, original, capture())
     gate, down = compact.basis_gate, compact.basis_down
     assert isinstance(gate, output_basis.OutputQuantizedCorrection)
     assert isinstance(down, quantized_correction.QuantizedCorrection)
-    assert gate.base.block_size == bench.ORIENTED_MODES[name][0]
-    assert down.base.block_size == bench.ORIENTED_MODES[name][1]
+    rate = bench.resolve_oriented_rate(name)
+    assert gate.base.block_size == rate.gate_block
+    assert down.base.block_size == rate.down_block
+    for codec, record in zip((gate, down), records, strict=True):
+        assert codec.base.scale_group_size == rate.scale_group_size and codec.base.stages == rate.stages
+        if name in bench.EXTREME_ORIENTED_MODES:
+            assert record["scale_group_size"] == 256 and record["stages"] == rate.stages
+            assert record["ideal_index_bits_per_weight"] == 8 * rate.stages / codec.base.block_size
+            with pytest.raises(RuntimeError, match="fixed fitting settings"):
+                bench.projection_record(codec, torch.empty(codec.shape), orientation=record["orientation"],
+                                        block_size=codec.base.block_size, projection=record["projection"])
+        else:
+            assert "scale_group_size" not in record and "stages" not in record
     assert records[0]["groups"][0]["basis_shape"] == [12, 8]
     assert records[0]["groups"][0]["coefficient_shape"] == [8, 4]
     assert records[1]["groups"][0]["basis_shape"] == [6, 6]
@@ -136,6 +151,19 @@ def test_actual_mixed_codec_roundtrip_routes_and_byte_accounting(name, tmp_path)
         bench.build_variant(name, original)
     with pytest.raises(RuntimeError, match="orientation"):
         bench.projection_record(gate, original.gate_up_proj, orientation="input", block_size=gate.base.block_size, projection="gate_up")
+
+
+@pytest.mark.parametrize("name,block,stages", [("oriented_vq32_sg256", 32, 1),
+                                              ("oriented_vq64x2_sg256", 64, 2),
+                                              ("oriented_vq64_sg256", 64, 1)])
+def test_explicit_extreme_rate_settings(name, block, stages):
+    settings = bench.mode_settings(name)
+    assert settings["experimental_low_rate"] and settings["scale_group_size"] == 256
+    assert settings["stages"] == stages
+    for projection in ("gate_up", "down"):
+        assert settings[f"{projection}_block_size"] == block
+        assert settings[f"{projection}_index_bits_per_weight"] == 8 * stages / block
+    assert settings["rank"] == 128 and settings["group_size"] == 4
 
 
 def test_activation_domains_and_exact_fixed_fitting_arguments(monkeypatch):

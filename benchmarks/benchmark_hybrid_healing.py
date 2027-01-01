@@ -44,8 +44,12 @@ ROOT = Path(__file__).resolve().parents[1]
 LEGACY_INITIAL_MODES = {"ordinary": feedback.D16_MODE, "feedback-r0": "feedback_vq16_r0", "feedback-r1": "feedback_vq16_r1"}
 ORIENTED_INITIAL_MODES = {"oriented-vq8-vq16": "oriented_vq8_vq16", "oriented-vq16-vq8": "oriented_vq16_vq8",
                           "oriented-vq8-vq8": "oriented_vq8_vq8"}
-INITIAL_MODES = {**LEGACY_INITIAL_MODES, **ORIENTED_INITIAL_MODES, "adaptive": None}
-ORIENTATION_STUDIES = (*ORIENTED_INITIAL_MODES, "adaptive")
+EXTREME_INITIAL_MODES = {"oriented-vq32-sg256": "oriented_vq32_sg256",
+                         "oriented-vq64x2-sg256": "oriented_vq64x2_sg256",
+                         "oriented-vq64-sg256": "oriented_vq64_sg256"}
+ALL_ORIENTED_INITIAL_MODES = {**ORIENTED_INITIAL_MODES, **EXTREME_INITIAL_MODES}
+INITIAL_MODES = {**LEGACY_INITIAL_MODES, **ALL_ORIENTED_INITIAL_MODES, "adaptive": None}
+ORIENTATION_STUDIES = (*ALL_ORIENTED_INITIAL_MODES, "adaptive")
 ADAPTIVE_LAYERS = 10
 ADAPTIVE_D8_UNIT_BUDGET = 10
 TRAIN_PARTITIONS = 8
@@ -319,8 +323,8 @@ def initial_mode_settings(initial, allocation=None):
             raise ValueError("adaptive initialization requires an explicit allocation receipt")
         return {"kind": "adaptive_oriented_hybrid", "layer_modes": allocation["layer_modes"],
                 "mode_settings": {mode: oriented.mode_settings(mode) for mode in dict.fromkeys(allocation["layer_modes"])}}
-    if initial in ORIENTED_INITIAL_MODES:
-        return oriented.mode_settings(ORIENTED_INITIAL_MODES[initial])
+    if initial in ALL_ORIENTED_INITIAL_MODES:
+        return oriented.mode_settings(ALL_ORIENTED_INITIAL_MODES[initial])
     return feedback.mode_settings(LEGACY_INITIAL_MODES[initial])
 
 
@@ -660,7 +664,7 @@ def _run(args, teacher_storage):
     slots = [base.get_moe(layer) for layer in model.model.layers]
     originals = [slot.experts for slot in slots]
     if orientation_study:
-        layer_modes = allocation["layer_modes"] if allocation is not None else [ORIENTED_INITIAL_MODES[args.initial]] * len(originals)
+        layer_modes = allocation["layer_modes"] if allocation is not None else [ALL_ORIENTED_INITIAL_MODES[args.initial]] * len(originals)
         if len(layer_modes) != len(originals):
             raise RuntimeError("initial oriented plan does not match the loaded layer count")
     original_nonexperts = full.nonexpert_accounting(model, originals)
@@ -719,6 +723,9 @@ def _run(args, teacher_storage):
         report["limitations"][0] = "Fixed train-only schedule and new official validation offsets (2312,2440); no test data access in this study."
         if allocation is not None:
             report["allocation_receipt"] = allocation
+    if args.initial in EXTREME_INITIAL_MODES:
+        report["scope"] = "exploratory fixed-byte low-rate mixed-orientation hybrid QAT recovery"
+        report["limitations"][0] = "Fixed train-only schedule and previously measured orientation-validation offsets (2312,2440); no official test access."
 
     def swap(modules):
         for slot, module in zip(slots, modules, strict=True):

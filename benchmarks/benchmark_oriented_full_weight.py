@@ -7,6 +7,7 @@ and both use ordinary VQ bases and train-only calibrated residual fits.
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import gc
 import json
 from pathlib import Path
@@ -41,6 +42,23 @@ REQUIRED_MODES = ("fp32", "identity_custom", "nonexpert_int4_experts_fp32", "ful
 ORIENTED_MODES = {"oriented_vq16_vq16": (16, 16), "oriented_vq8_vq16": (8, 16),
                   "oriented_vq16_vq8": (16, 8), "oriented_vq8_vq8": (8, 8)}
 MODES = (*REQUIRED_MODES, *ORIENTED_MODES)
+
+
+@dataclass(frozen=True)
+class OrientedRate:
+    gate_block: int
+    down_block: int
+    scale_group_size: int
+    stages: int
+
+
+EXTREME_ORIENTED_MODES = {
+    "oriented_vq32_sg256": OrientedRate(32, 32, 256, 1),
+    "oriented_vq64x2_sg256": OrientedRate(64, 64, 256, 2),
+    "oriented_vq64_sg256": OrientedRate(64, 64, 256, 1),
+}
+ALL_ORIENTED_MODES = (*ORIENTED_MODES, *EXTREME_ORIENTED_MODES)
+AVAILABLE_MODES = (*REQUIRED_MODES, *ALL_ORIENTED_MODES)
 OUTPUT_OPTIONS = {"oversample": 32, "power_iterations": 1, "row_chunk": 128}
 NANO_GROUPS = 28 * 32
 NANO_FIXED_TEXT_BYTES = 5_466_821_280
@@ -48,25 +66,34 @@ NANO_FIXED_TEXT_BYTES = 5_466_821_280
 
 def select_modes(value: str) -> list[str]:
     names = value.split(",")
-    if any(name not in MODES for name in names) or len(names) != len(set(names)):
+    if any(name not in AVAILABLE_MODES for name in names) or len(names) != len(set(names)):
         raise argparse.ArgumentTypeError("modes must be known, distinct comma-separated names")
     selected = set(names) | set(REQUIRED_MODES)
-    return [name for name in MODES if name in selected]
+    return [name for name in AVAILABLE_MODES if name in selected]
+
+
+def resolve_oriented_rate(name: str) -> OrientedRate:
+    if name in ORIENTED_MODES:
+        return OrientedRate(*ORIENTED_MODES[name], wiki.QGROUP, 1)
+    return EXTREME_ORIENTED_MODES[name]
 
 
 def mode_settings(name: str) -> dict:
-    if name not in ORIENTED_MODES:
+    if name not in ALL_ORIENTED_MODES:
         return previous.mode_settings(name)
-    gate, down = ORIENTED_MODES[name]
+    rate = resolve_oriented_rate(name)
     result = previous.mode_settings(D16_MODE)
     # The inherited single block width/rate is replaced by per-bank settings.
     del result["block_size"], result["ideal_index_bits_per_weight"], result["orthonormalize"]
-    result.update(kind="oriented_hybrid", gate_up_block_size=gate, down_block_size=down,
-                  gate_up_index_bits_per_weight=8 / gate, down_index_bits_per_weight=8 / down,
+    result.update(kind="oriented_hybrid", gate_up_block_size=rate.gate_block, down_block_size=rate.down_block,
+                  gate_up_index_bits_per_weight=8 * rate.stages / rate.gate_block,
+                  down_index_bits_per_weight=8 * rate.stages / rate.down_block,
                   gate_up_correction_orientation="output", down_correction_orientation="input",
                   gate_up_output_sketch=OUTPUT_OPTIONS, down_orthonormalize=True,
                   calibration="official train only, after packing nonexperts",
                   gate_up_calibration_objective="normalized per-expert input covariance plus ridge in output subspace")
+    if name in EXTREME_ORIENTED_MODES:
+        result.update(scale_group_size=rate.scale_group_size, stages=rate.stages, experimental_low_rate=True)
     return result
 
 
@@ -122,7 +149,7 @@ def nano_arithmetic():
             "fixed_text_remainder_bytes": NANO_FIXED_TEXT_BYTES, "estimates": estimates}
 
 
-def projection_record(codec, matrix, *, orientation, block_size, projection):
+def projection_record(codec, matrix, *, orientation, block_size, projection, scale_group_size=wiki.QGROUP, stages=1):
     from tensorforge.output_basis import OutputQuantizedCorrection, OutputSharedBasis
     from tensorforge.quantized_correction import QuantizedCorrection
     from tensorforge.codec import SharedBasis
@@ -134,7 +161,7 @@ def projection_record(codec, matrix, *, orientation, block_size, projection):
     experts, out, inp = matrix.shape
     factors, vq = codec.correction, codec.base
     if (tuple(codec.shape) != tuple(matrix.shape) or codec.order != "base-first" or tuple(vq.shape) != tuple(matrix.shape)
-            or vq.block_size != block_size or vq.scale_group_size != wiki.QGROUP or vq.codebook_size != 256 or vq.stages != 1
+            or vq.block_size != block_size or vq.scale_group_size != scale_group_size or vq.codebook_size != 256 or vq.stages != stages
             or tuple(factors.shape) != tuple(matrix.shape) or factors.rank != vector.RANK or factors.group_size != wiki.GROUP_SIZE
             or factors.quant_group_size != wiki.QGROUP or not factors.quantize):
         raise RuntimeError("hybrid codec changed projection geometry or fixed fitting settings")
@@ -155,13 +182,16 @@ def projection_record(codec, matrix, *, orientation, block_size, projection):
     payload = unique_storage_nbytes(vector._codec_tensors(codec))
     if payload != codec.nbytes or payload != vq.nbytes + factors.nbytes:
         raise RuntimeError("hybrid per-projection payload differs from backing tensor storage")
-    return {"projection": projection, "orientation": orientation, "shape": list(matrix.shape), "block_size": block_size,
-            "expert_ids": list(range(experts)), "ranks": list(factors.ranks), "groups": group_records,
-            "expert_payload_bytes": payload, "vq_payload_bytes": vq.nbytes, "correction_payload_bytes": factors.nbytes}
+    record = {"projection": projection, "orientation": orientation, "shape": list(matrix.shape), "block_size": block_size,
+              "expert_ids": list(range(experts)), "ranks": list(factors.ranks), "groups": group_records,
+              "expert_payload_bytes": payload, "vq_payload_bytes": vq.nbytes, "correction_payload_bytes": factors.nbytes}
+    if scale_group_size != wiki.QGROUP or stages != 1:
+        record.update(scale_group_size=scale_group_size, stages=stages, ideal_index_bits_per_weight=8 * stages / block_size)
+    return record
 
 
 def build_variant(name, original, capture=None):
-    if name not in ORIENTED_MODES:
+    if name not in ALL_ORIENTED_MODES:
         compact = previous.build_variant(name, original, capture)
         if name != D16_MODE:
             return compact, []
@@ -175,17 +205,19 @@ def build_variant(name, original, capture=None):
     from tensorforge.quantized_correction import fit_quantized_correction
     from tensorforge.row_source import tensor_row_source
 
-    gate_block, down_block = ORIENTED_MODES[name]
+    rate = resolve_oriented_rate(name)
     gate_samples, down_samples = capture.inputs()
     gate, down = original.gate_up_proj.detach(), original.down_proj.detach()
     common = dict(vector.VQ_COMMON, rank=vector.RANK, group_size=wiki.GROUP_SIZE,
-                  quant_group_size=wiki.QGROUP, ridge=vector.RIDGE)
+                  quant_group_size=wiki.QGROUP, ridge=vector.RIDGE, scale_group_size=rate.scale_group_size, stages=rate.stages)
     gate_codec = fit_output_correction_streamed(tensor_row_source(gate), calibration=gate_samples,
-                                                 block_size=gate_block, **common, **OUTPUT_OPTIONS)
-    down_codec = fit_quantized_correction(down, calibration=down_samples, block_size=down_block,
+                                                 block_size=rate.gate_block, **common, **OUTPUT_OPTIONS)
+    down_codec = fit_quantized_correction(down, calibration=down_samples, block_size=rate.down_block,
                                            order="base-first", orthonormalize=True, **common)
-    records = [projection_record(gate_codec, gate, orientation="output", block_size=gate_block, projection="gate_up"),
-               projection_record(down_codec, down, orientation="input", block_size=down_block, projection="down")]
+    records = [projection_record(gate_codec, gate, orientation="output", block_size=rate.gate_block, projection="gate_up",
+                                 scale_group_size=rate.scale_group_size, stages=rate.stages),
+               projection_record(down_codec, down, orientation="input", block_size=rate.down_block, projection="down",
+                                 scale_group_size=rate.scale_group_size, stages=rate.stages)]
     return final._make_compact(gate_codec, down_codec, original), records
 
 
@@ -205,7 +237,7 @@ def record_size_comparisons(report):
     if baseline is None:
         return
     comparisons = report["size_comparisons_vs_input_vq16"]
-    for name in ORIENTED_MODES:
+    for name in ALL_ORIENTED_MODES:
         if name in comparisons or name not in report["configs"]:
             continue
         actual = report["configs"][name]
@@ -281,6 +313,8 @@ def run(args):
             "CPU reference true cached decode excludes initial prefill; no optimized kernel or full Nano quality/speed claims.",
         ],
     }
+    if any(name in EXTREME_ORIENTED_MODES for name in args.modes):
+        report["limitations"].append("Experimental low-rate modes reuse orientation-validation offsets; no final test or Nano quality result.")
 
     def swap(modules):
         for slot, module in zip(slots, modules, strict=True):

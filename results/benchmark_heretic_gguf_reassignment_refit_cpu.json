@@ -1,0 +1,1556 @@
+{
+  "schema": 1,
+  "completed": true,
+  "scope": "fixed-byte alternating code/factor refinement on existing selected GGUF overlay",
+  "settings": {
+    "row_chunk": 128,
+    "assignment_chunk": 4096,
+    "sweeps": 1,
+    "refit_rounds": 1,
+    "probe_rows": 32,
+    "threads": 2
+  },
+  "limitations": [
+    "Local decoded-source weight SSE is the acceptance objective; synthetic projection SSE is diagnostic.",
+    "No model inference, task score, speed or complete-model conversion is measured.",
+    "Source and existing overlay remain read-only; optional refined files are standalone codecs."
+  ],
+  "projections": {
+    "up": {
+      "tensor_name": "blk.3.ffn_up_exps.weight",
+      "expert_ids": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+      ],
+      "group_plan": {
+        "tensor_name": "blk.3.ffn_up_exps.weight",
+        "expert_ids": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15
+        ],
+        "orientation": "output",
+        "rank": 128,
+        "block_size": 32,
+        "scale_group_size": 256,
+        "codebook_size": 256,
+        "stages": 1,
+        "quant_group_size": 64,
+        "oversample": 32,
+        "power_iterations": 1,
+        "seed": 0,
+        "sample_size": 4096,
+        "iterations": 6,
+        "chunk_size": 4096,
+        "row_chunk": 128,
+        "index_scales": true
+      },
+      "source_selected_payload_bytes": 21626880,
+      "source_sha256": "ab67435dc6dab559810d20643b8030162fd9e56e6216ca9b647bfd78a350e9fd",
+      "original_codec_sha256": "70e78161e94819a27f6d3a2d3afdb09392945aaa2d551c37280d110d3e7f8b72",
+      "updated_codec_sha256": "09eb29548116a784ce9a489c20847d5c4008cbd949068fc95e9af45b800591a7",
+      "payload_bytes_before": 3032468,
+      "payload_bytes_after": 3032468,
+      "serialized_bytes_before": 3036284,
+      "serialized_bytes_after": 3036284,
+      "roundtrip_tensor_bits_equal": true,
+      "archive_expert_mapping_verified": true,
+      "frozen_proof": {
+        "frozen_base_objects": {
+          "codebooks": true,
+          "scale_table": true,
+          "scale_codes": true
+        },
+        "correction_object_identical": true,
+        "base_metadata_identical": true,
+        "original_code_indices_sha256": "7cfa3b23827172e2ca8c75a32bc3928e85b818d0a2ff8eb48f2a93b0619e0e39",
+        "updated_code_indices_sha256": "e0324affa563ecfade3a1aebe4cf6743e9fea9163a179e150d726c60be621e77"
+      },
+      "reassignment": {
+        "accepted": true,
+        "objective": "weight_space_decoded_fp32_reconstruction_sse",
+        "before_sse": 14841.956819798572,
+        "candidate_sse": 14762.353570710484,
+        "after_sse": 14762.353570710484,
+        "source_energy": 19403.993999001792,
+        "before_relative_sse": 0.7648918475527303,
+        "after_relative_sse": 0.7607894318803597,
+        "candidate_relative_sse": 0.7607894318803597,
+        "changed_codes": 313488,
+        "candidate_changed_codes": 313488,
+        "total_codes": 1572864,
+        "payload_bytes_before": 3032468,
+        "payload_bytes_after": 3032468,
+        "payload_savings_bytes": 0,
+        "row_chunk": 128,
+        "assignment_chunk": 4096,
+        "sweeps": 1
+      },
+      "reassignment_seconds": 6.972697200020775,
+      "projection_proof": {
+        "before_projection_relative_sse": 0.7645487605913033,
+        "after_projection_relative_sse": 0.755498870701401,
+        "original_direct_vs_reconstructed_relative_sse": 1.3545114738001464e-13,
+        "updated_direct_vs_reconstructed_relative_sse": 1.4001385154945659e-13,
+        "updated_vs_reloaded_projection_bits_equal": true,
+        "experts": 16,
+        "probe_seed": 1701,
+        "probe_rows": 32,
+        "probe_sha256": "23a84d25a93d0cf08c43b2d26dda2f9ec11d4654b70ec68daf958aa73d75db2f"
+      },
+      "phases": [
+        {
+          "phase": "original",
+          "round": 0,
+          "weight_relative_sse": 0.7648918475527303,
+          "projection_relative_sse": 0.7645487605913033,
+          "payload_bytes": 3032468,
+          "serialized_bytes": 3036284
+        },
+        {
+          "phase": "reassign",
+          "round": 1,
+          "seconds": 6.972697200020775,
+          "proof": {
+            "accepted": true,
+            "objective": "weight_space_decoded_fp32_reconstruction_sse",
+            "before_sse": 14841.956819798572,
+            "candidate_sse": 14762.353570710484,
+            "after_sse": 14762.353570710484,
+            "source_energy": 19403.993999001792,
+            "before_relative_sse": 0.7648918475527303,
+            "after_relative_sse": 0.7607894318803597,
+            "candidate_relative_sse": 0.7607894318803597,
+            "changed_codes": 313488,
+            "candidate_changed_codes": 313488,
+            "total_codes": 1572864,
+            "payload_bytes_before": 3032468,
+            "payload_bytes_after": 3032468,
+            "payload_savings_bytes": 0,
+            "row_chunk": 128,
+            "assignment_chunk": 4096,
+            "sweeps": 1
+          },
+          "projection_relative_sse": 0.7601200112313142,
+          "payload_bytes": 3032468,
+          "serialized_bytes": 3036284
+        },
+        {
+          "phase": "refit",
+          "round": 1,
+          "seconds": 25.639761300000828,
+          "proof": {
+            "accepted": true,
+            "objective": "weight_space_decoded_fp32_reconstruction_sse",
+            "before_sse": 14762.353570710484,
+            "candidate_sse": 14672.515815833147,
+            "after_sse": 14672.515815833147,
+            "source_energy": 19403.993999001792,
+            "before_relative_sse": 0.7607894318803597,
+            "candidate_relative_sse": 0.7561595729512157,
+            "after_relative_sse": 0.7561595729512157,
+            "rank": 128,
+            "ranks": [
+              128
+            ],
+            "group_size": 16,
+            "orientation": "output",
+            "factor_payload_bytes": 1114112,
+            "frozen_base_payload_bytes": 1918356,
+            "frozen_base_object_identical": true,
+            "payload_bytes_before": 3032468,
+            "payload_bytes_after": 3032468,
+            "payload_savings_bytes": 0,
+            "row_chunk": 128,
+            "oversample": 32,
+            "power_iterations": 1,
+            "seed": 0
+          },
+          "projection_relative_sse": 0.755498870701401,
+          "payload_bytes": 3032468,
+          "serialized_bytes": 3036284
+        }
+      ],
+      "final_weight_sse": 14672.515815833147,
+      "final_weight_relative_sse": 0.7561595729512157,
+      "final_code_indices_sha256": "e0324affa563ecfade3a1aebe4cf6743e9fea9163a179e150d726c60be621e77",
+      "standalone_refined_file": "up.safetensors"
+    },
+    "down": {
+      "tensor_name": "blk.3.ffn_down_exps.weight",
+      "expert_ids": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+      ],
+      "group_plan": {
+        "tensor_name": "blk.3.ffn_down_exps.weight",
+        "expert_ids": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15
+        ],
+        "orientation": "input",
+        "rank": 128,
+        "block_size": 32,
+        "scale_group_size": 256,
+        "codebook_size": 256,
+        "stages": 1,
+        "quant_group_size": 64,
+        "oversample": 32,
+        "power_iterations": 1,
+        "seed": 0,
+        "sample_size": 4096,
+        "iterations": 6,
+        "chunk_size": 4096,
+        "row_chunk": 128,
+        "index_scales": true
+      },
+      "source_selected_payload_bytes": 19267584,
+      "source_sha256": "1749ffc011de68e7dfb5787ab5e24108af4bb6a02f7fde8537805c05c760ebaa",
+      "original_codec_sha256": "e12a2e7fab99a1e3205f77de9aa6172a000751fb7323e29af3a7e550f1baab75",
+      "updated_codec_sha256": "8edbf9666e1042f590a7495ffdc31a9e079fccfb45aad9f8152d8d908d98d673",
+      "payload_bytes_before": 3002464,
+      "payload_bytes_after": 3002464,
+      "serialized_bytes_before": 3006256,
+      "serialized_bytes_after": 3006256,
+      "roundtrip_tensor_bits_equal": true,
+      "archive_expert_mapping_verified": true,
+      "frozen_proof": {
+        "frozen_base_objects": {
+          "codebooks": true,
+          "scale_table": true,
+          "scale_codes": true
+        },
+        "correction_object_identical": true,
+        "base_metadata_identical": true,
+        "original_code_indices_sha256": "edcd605df9e17908c133db4a9a5b2d020c04d5a788ccda2ae52deb9d99ff5048",
+        "updated_code_indices_sha256": "9b9407e05dda84f237a281eaa708c516c6a6576be28aa3bc1c1d6259c02c3cc0"
+      },
+      "reassignment": {
+        "accepted": true,
+        "objective": "weight_space_decoded_fp32_reconstruction_sse",
+        "before_sse": 12554.442456968438,
+        "candidate_sse": 12476.300445278917,
+        "after_sse": 12476.300445278917,
+        "source_energy": 16256.495969202095,
+        "before_relative_sse": 0.7722723568936878,
+        "after_relative_sse": 0.7674655392475259,
+        "candidate_relative_sse": 0.7674655392475259,
+        "changed_codes": 266592,
+        "candidate_changed_codes": 266592,
+        "total_codes": 1572864,
+        "payload_bytes_before": 3002464,
+        "payload_bytes_after": 3002464,
+        "payload_savings_bytes": 0,
+        "row_chunk": 128,
+        "assignment_chunk": 4096,
+        "sweeps": 1
+      },
+      "reassignment_seconds": 5.956812099990202,
+      "projection_proof": {
+        "before_projection_relative_sse": 0.7718743221021215,
+        "after_projection_relative_sse": 0.762527850903222,
+        "original_direct_vs_reconstructed_relative_sse": 1.4192289628737425e-13,
+        "updated_direct_vs_reconstructed_relative_sse": 1.4807737113576615e-13,
+        "updated_vs_reloaded_projection_bits_equal": true,
+        "experts": 16,
+        "probe_seed": 1701,
+        "probe_rows": 32,
+        "probe_sha256": "8230bc48114f7a4deb99d78188c6c56ce247b9bc4f15ba1d0fd0d6f23b474894"
+      },
+      "phases": [
+        {
+          "phase": "original",
+          "round": 0,
+          "weight_relative_sse": 0.7722723568936878,
+          "projection_relative_sse": 0.7718743221021215,
+          "payload_bytes": 3002464,
+          "serialized_bytes": 3006256
+        },
+        {
+          "phase": "reassign",
+          "round": 1,
+          "seconds": 5.956812099990202,
+          "proof": {
+            "accepted": true,
+            "objective": "weight_space_decoded_fp32_reconstruction_sse",
+            "before_sse": 12554.442456968438,
+            "candidate_sse": 12476.300445278917,
+            "after_sse": 12476.300445278917,
+            "source_energy": 16256.495969202095,
+            "before_relative_sse": 0.7722723568936878,
+            "after_relative_sse": 0.7674655392475259,
+            "candidate_relative_sse": 0.7674655392475259,
+            "changed_codes": 266592,
+            "candidate_changed_codes": 266592,
+            "total_codes": 1572864,
+            "payload_bytes_before": 3002464,
+            "payload_bytes_after": 3002464,
+            "payload_savings_bytes": 0,
+            "row_chunk": 128,
+            "assignment_chunk": 4096,
+            "sweeps": 1
+          },
+          "projection_relative_sse": 0.7669162888687039,
+          "payload_bytes": 3002464,
+          "serialized_bytes": 3006256
+        },
+        {
+          "phase": "refit",
+          "round": 1,
+          "seconds": 13.99969319999218,
+          "proof": {
+            "accepted": true,
+            "objective": "weight_space_decoded_fp32_reconstruction_sse",
+            "before_sse": 12476.300445278917,
+            "candidate_sse": 12391.808109769041,
+            "after_sse": 12391.808109769041,
+            "source_energy": 16256.495969202095,
+            "before_relative_sse": 0.7674655392475259,
+            "candidate_relative_sse": 0.7622680885994929,
+            "after_relative_sse": 0.7622680885994929,
+            "rank": 128,
+            "ranks": [
+              128
+            ],
+            "group_size": 16,
+            "orientation": "input",
+            "factor_payload_bytes": 1114112,
+            "frozen_base_payload_bytes": 1888352,
+            "frozen_base_object_identical": true,
+            "payload_bytes_before": 3002464,
+            "payload_bytes_after": 3002464,
+            "payload_savings_bytes": 0,
+            "row_chunk": 128,
+            "oversample": 32,
+            "power_iterations": 1,
+            "seed": 0
+          },
+          "projection_relative_sse": 0.762527850903222,
+          "payload_bytes": 3002464,
+          "serialized_bytes": 3006256
+        }
+      ],
+      "final_weight_sse": 12391.808109769041,
+      "final_weight_relative_sse": 0.7622680885994929,
+      "final_code_indices_sha256": "9b9407e05dda84f237a281eaa708c516c6a6576be28aa3bc1c1d6259c02c3cc0",
+      "standalone_refined_file": "down.safetensors"
+    }
+  },
+  "failures": [],
+  "resource_samples": {
+    "samples": 220,
+    "min_sampled_free_ram_bytes": 17088307200,
+    "max_sampled_combined_rss_bytes": 3309637632
+  },
+  "layer": 3,
+  "original_archive_totals": {
+    "backbone_file_bytes": 0,
+    "backbone_payload_bytes": 0,
+    "group_payload_bytes": 6034932,
+    "group_serialized_bytes": 6042540,
+    "lock_bytes": 1,
+    "manifest_bytes": 323634,
+    "serialized_bytes": 25612959,
+    "source_header_bytes": 19246784
+  },
+  "source_inventory": {
+    "architecture": "nemochonk",
+    "actual_gguf_file_bytes": 40112565856,
+    "actual_tensor_payload_bytes": 40093313596,
+    "tensor_data_offset": 19246784,
+    "named_tensor_count": 1048,
+    "routed_bank_count": 56,
+    "routed_layers": [
+      3,
+      4,
+      5,
+      7,
+      8,
+      9,
+      10,
+      12,
+      13,
+      14,
+      15,
+      17,
+      18,
+      19,
+      20,
+      22,
+      23,
+      24,
+      25,
+      27,
+      28,
+      29,
+      30,
+      32,
+      33,
+      34,
+      36,
+      37
+    ],
+    "routed_banks": [
+      {
+        "tensor_name": "blk.3.ffn_down_exps.weight",
+        "layer": 3,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 1568,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.3.ffn_up_exps.weight",
+        "layer": 3,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 330,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.4.ffn_down_exps.weight",
+        "layer": 4,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ2_S",
+        "raw_payload_bytes": 515899392,
+        "raw_row_bytes": 1312,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.4.ffn_up_exps.weight",
+        "layer": 4,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ2_XXS",
+        "raw_payload_bytes": 415236096,
+        "raw_row_bytes": 198,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.5.ffn_down_exps.weight",
+        "layer": 5,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ2_S",
+        "raw_payload_bytes": 515899392,
+        "raw_row_bytes": 1312,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.5.ffn_up_exps.weight",
+        "layer": 5,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 294,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.7.ffn_down_exps.weight",
+        "layer": 7,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 1568,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.7.ffn_up_exps.weight",
+        "layer": 7,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 330,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.8.ffn_down_exps.weight",
+        "layer": 8,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 1568,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.8.ffn_up_exps.weight",
+        "layer": 8,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 294,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.9.ffn_down_exps.weight",
+        "layer": 9,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 1760,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.9.ffn_up_exps.weight",
+        "layer": 9,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 294,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.10.ffn_down_exps.weight",
+        "layer": 10,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 1568,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.10.ffn_up_exps.weight",
+        "layer": 10,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 294,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.12.ffn_down_exps.weight",
+        "layer": 12,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 1568,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.12.ffn_up_exps.weight",
+        "layer": 12,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 330,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.13.ffn_down_exps.weight",
+        "layer": 13,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 1568,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.13.ffn_up_exps.weight",
+        "layer": 13,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 330,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.14.ffn_down_exps.weight",
+        "layer": 14,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 1568,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.14.ffn_up_exps.weight",
+        "layer": 14,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 330,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.15.ffn_down_exps.weight",
+        "layer": 15,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 1568,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.15.ffn_up_exps.weight",
+        "layer": 15,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 330,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.17.ffn_down_exps.weight",
+        "layer": 17,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 1568,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.17.ffn_up_exps.weight",
+        "layer": 17,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 330,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.18.ffn_down_exps.weight",
+        "layer": 18,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ2_S",
+        "raw_payload_bytes": 515899392,
+        "raw_row_bytes": 1312,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.18.ffn_up_exps.weight",
+        "layer": 18,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 330,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.19.ffn_down_exps.weight",
+        "layer": 19,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 1568,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.19.ffn_up_exps.weight",
+        "layer": 19,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 330,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.20.ffn_down_exps.weight",
+        "layer": 20,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 1760,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.20.ffn_up_exps.weight",
+        "layer": 20,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 330,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.22.ffn_down_exps.weight",
+        "layer": 22,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 1568,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.22.ffn_up_exps.weight",
+        "layer": 22,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 330,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.23.ffn_down_exps.weight",
+        "layer": 23,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 1568,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.23.ffn_up_exps.weight",
+        "layer": 23,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 294,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.24.ffn_down_exps.weight",
+        "layer": 24,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 1568,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.24.ffn_up_exps.weight",
+        "layer": 24,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 330,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.25.ffn_down_exps.weight",
+        "layer": 25,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 1568,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.25.ffn_up_exps.weight",
+        "layer": 25,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 330,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.27.ffn_down_exps.weight",
+        "layer": 27,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 1760,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.27.ffn_up_exps.weight",
+        "layer": 27,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 330,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.28.ffn_down_exps.weight",
+        "layer": 28,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 1760,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.28.ffn_up_exps.weight",
+        "layer": 28,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 330,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.29.ffn_down_exps.weight",
+        "layer": 29,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 1568,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.29.ffn_up_exps.weight",
+        "layer": 29,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 330,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.30.ffn_down_exps.weight",
+        "layer": 30,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ2_S",
+        "raw_payload_bytes": 515899392,
+        "raw_row_bytes": 1312,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.30.ffn_up_exps.weight",
+        "layer": 30,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 330,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.32.ffn_down_exps.weight",
+        "layer": 32,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ2_S",
+        "raw_payload_bytes": 515899392,
+        "raw_row_bytes": 1312,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.32.ffn_up_exps.weight",
+        "layer": 32,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 294,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.33.ffn_down_exps.weight",
+        "layer": 33,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ2_S",
+        "raw_payload_bytes": 515899392,
+        "raw_row_bytes": 1312,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.33.ffn_up_exps.weight",
+        "layer": 33,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 330,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.34.ffn_down_exps.weight",
+        "layer": 34,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 1568,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.34.ffn_up_exps.weight",
+        "layer": 34,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 330,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.36.ffn_down_exps.weight",
+        "layer": 36,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 1568,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.36.ffn_up_exps.weight",
+        "layer": 36,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 330,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.37.ffn_down_exps.weight",
+        "layer": 37,
+        "projection": "down",
+        "gguf_shape": [
+          4096,
+          768,
+          512
+        ],
+        "bank_shape": [
+          512,
+          768,
+          4096
+        ],
+        "quant_type": "IQ3_XXS",
+        "raw_payload_bytes": 616562688,
+        "raw_row_bytes": 1568,
+        "row_supported": true
+      },
+      {
+        "tensor_name": "blk.37.ffn_up_exps.weight",
+        "layer": 37,
+        "projection": "up",
+        "gguf_shape": [
+          768,
+          4096,
+          512
+        ],
+        "bank_shape": [
+          512,
+          4096,
+          768
+        ],
+        "quant_type": "IQ3_S",
+        "raw_payload_bytes": 692060160,
+        "raw_row_bytes": 330,
+        "row_supported": true
+      }
+    ],
+    "routed_quant_types": {
+      "IQ3_XXS": {
+        "tensors": 24,
+        "raw_payload_bytes": 14797504512
+      },
+      "IQ3_S": {
+        "tensors": 25,
+        "raw_payload_bytes": 17301504000
+      },
+      "IQ2_S": {
+        "tensors": 6,
+        "raw_payload_bytes": 3095396352
+      },
+      "IQ2_XXS": {
+        "tensors": 1,
+        "raw_payload_bytes": 415236096
+      }
+    },
+    "actual_routed_payload_bytes": 35609640960,
+    "actual_nonrouted_tensor_payload_bytes": 4483672636,
+    "header_alignment_padding_bytes": 19252260,
+    "file_remainder_including_header_padding_bytes": 4502924896
+  },
+  "extrapolation": {
+    "scope": "hypothetical routed payload rate; no complete model, runtime or quality claim",
+    "experts_per_group": 16,
+    "paired_routed_group_count": 896,
+    "fixed_nonrouted_tensor_payload_bytes": 4483672636,
+    "original_header_alignment_padding_bytes_separate": 19252260,
+    "estimates": {
+      "before": {
+        "observed_pair_payload_bytes": 6034932,
+        "observed_pair_serialized_group_bytes": 6042540,
+        "estimated_text_weight_payload_bytes": 9890971708
+      },
+      "after": {
+        "observed_pair_payload_bytes": 6034932,
+        "observed_pair_serialized_group_bytes": 6042540,
+        "estimated_text_weight_payload_bytes": 9890971708
+      }
+    }
+  }
+}

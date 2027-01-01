@@ -147,7 +147,7 @@ def capture():
     return SimpleNamespace(inputs=lambda: data)
 
 
-@pytest.mark.parametrize("initial_mode", ["ordinary", "oriented"])
+@pytest.mark.parametrize("initial_mode", ["ordinary", "oriented", "extreme-twostage"])
 def test_actual_tiny_qat_frozen_nonexpert_identity_and_export_parity(monkeypatch, initial_mode):
     # The model is entirely synthetic. It still exercises the actual packed
     # nonexpert/FP16 dictionary/factor STE path and shifted teacher KL.
@@ -165,9 +165,14 @@ def test_actual_tiny_qat_frozen_nonexpert_identity_and_export_parity(monkeypatch
     if initial_mode == "ordinary":
         compact, _ = bench.feedback.build_variant(bench.feedback.D16_MODE, originals[0], capture())
     else:
-        compact, records = bench.oriented.build_variant("oriented_vq8_vq16", originals[0], capture())
+        mode = "oriented_vq8_vq16" if initial_mode == "oriented" else "oriented_vq64x2_sg256"
+        compact, records = bench.oriented.build_variant(mode, originals[0], capture())
         assert [record["orientation"] for record in records] == ["output", "input"]
         assert bench._geometry(compact.basis_gate)[0] == "output" and bench._geometry(compact.basis_down)[0] == "input"
+        if initial_mode == "extreme-twostage":
+            for codec, record in zip((compact.basis_gate, compact.basis_down), records, strict=True):
+                assert codec.base.block_size == 64 and codec.base.scale_group_size == 256 and codec.base.stages == 2
+                assert record["ideal_index_bits_per_weight"] == 0.25
     initial = [compact]
 
     def account(compact):
@@ -257,6 +262,10 @@ def test_cli_initial_modes_resource_guards_and_no_overwrite(monkeypatch, tmp_pat
     assert bench.main(["--train-device", "cuda", "--out", str(output)]) == 0 and calls[-1].train_device == "cuda"
     assert bench.main(["--initial", "oriented-vq8-vq16", "--train-steps", "256", "--out", str(output)]) == 0
     assert calls[-1].initial == "oriented-vq8-vq16" and calls[-1].train_steps == 256
+    for initial, mode in bench.EXTREME_INITIAL_MODES.items():
+        assert bench.main(["--initial", initial, "--train-steps", "256", "--stream-teacher", "--out", str(output)]) == 0
+        assert calls[-1].initial == initial and calls[-1].train_steps == 256 and calls[-1].stream_teacher
+        assert bench.initial_mode_settings(initial) == bench.oriented.mode_settings(mode)
     allocation = tmp_path / "allocation.json"
     allocation.write_text("{}", encoding="utf-8")
     assert bench.main(["--initial", "adaptive", "--allocation-report", str(allocation),

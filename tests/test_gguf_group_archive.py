@@ -12,10 +12,10 @@ UP = "blk.3.ffn_up_exps.weight"
 DOWN = "blk.3.ffn_down_exps.weight"
 
 
-def plan(ids=(0, 1), rank=2, block=4, scale=4):
+def plan(ids=(0, 1), rank=2, block=4, scale=4, stages=1, seed=0):
     return archive.ModelPlan("overlay", tuple(
         archive.GroupPlan(name, ids, orientation, rank=rank, block_size=block, scale_group_size=scale,
-                          codebook_size=8, quant_group_size=4, oversample=2, power_iterations=0,
+                          codebook_size=8, stages=stages, quant_group_size=4, oversample=2, power_iterations=0, seed=seed,
                           sample_size=32, iterations=2, chunk_size=8, row_chunk=2)
         for name, orientation in ((UP, "output"), (DOWN, "input"))))
 
@@ -39,7 +39,7 @@ def source_file(tmp_path):
 
 @pytest.fixture
 def matched(source_file, tmp_path):
-    variant_plans = {"baseline": plan(), "small": plan(block=8, scale=8)}
+    variant_plans = {"baseline": plan(), "small": plan(block=8, scale=8, stages=2)}
     with ExitStack() as stack:
         source = stack.enter_context(GGUFSource(source_file))
         overlays = {}
@@ -59,6 +59,8 @@ def test_actual_stored_pair_metrics_and_exact_sizes(matched, tmp_path, monkeypat
     source, overlays = matched
     layer, pairs = bench.matched_overlays(overlays)
     assert layer == 3
+    assert pairs["baseline"]["up"][0].stages == 1
+    assert pairs["small"]["up"][0].stages == 2
     monkeypatch.setattr(bench.nano, "decode_bank", lambda *_: pytest.fail("full decoded bank forbidden"))
     original_reader = source._raw_rows
 
@@ -84,6 +86,7 @@ def test_actual_stored_pair_metrics_and_exact_sizes(matched, tmp_path, monkeypat
         assert variant["archive_vs_codec_bits_equal"] and variant["archive_parity_experts"] == 2
         assert variant["payload_bytes"] == receipt["payload_bytes"]
         assert variant["serialized_bytes"] == (overlays[label].root / receipt["path"]).stat().st_size
+        assert variant["group_plan"]["stages"] == pairs[label]["up"][0].stages
         codec = archive._verify_group(overlays[label].root, receipt, overlays[label].plan, receipt["index"],
                                       overlays[label]._catalog, verify_hash=True)
         rows = source.row_source(UP, (0, 1))
@@ -94,7 +97,7 @@ def test_actual_stored_pair_metrics_and_exact_sizes(matched, tmp_path, monkeypat
         assert variant["projection_relative_sse"] >= 0
 
 
-@pytest.mark.parametrize("changed", ["rank", "ids", "source"])
+@pytest.mark.parametrize("changed", ["rank", "ids", "seed", "source"])
 def test_mismatch_rejected(matched, changed, tmp_path):
     source, overlays = matched
     if changed == "source":
@@ -103,7 +106,7 @@ def test_mismatch_rejected(matched, changed, tmp_path):
         with pytest.raises(archive.ArchiveError, match="overlay source"):
             archive.GGUFModelArchive(overlays["baseline"].root, source_path=other)
         return
-    override = plan(rank=3) if changed == "rank" else plan(ids=(1, 2))
+    override = {"rank": plan(rank=3), "ids": plan(ids=(1, 2)), "seed": plan(seed=42)}[changed]
     path = tmp_path / "mismatched"
     archive.pack_gguf_model(source, path, override)
     with archive.GGUFModelArchive(path, source_path=source.path) as wrong:
