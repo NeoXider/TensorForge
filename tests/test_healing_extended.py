@@ -1,3 +1,4 @@
+import builtins
 from types import SimpleNamespace
 
 import pytest
@@ -53,6 +54,14 @@ def test_extended_corpora_preserve_calibration_and_use_new_positions(monkeypatch
 
 
 def test_offset_reader_rejects_test_split_before_fetch(monkeypatch, tmp_path):
+    original_import = builtins.__import__
+
+    def reject_pyarrow(name, *args, **kwargs):
+        if name == "pyarrow" or name.startswith("pyarrow."):
+            pytest.fail("must reject test split before importing pyarrow")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", reject_pyarrow)
     monkeypatch.setattr(ext.wiki, "fetch_split", lambda *_args, **_kwargs: pytest.fail("must not fetch test"))
     with pytest.raises(ValueError, match="train and validation only"):
         ext._read_rows("test", tmp_path)

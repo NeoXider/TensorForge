@@ -90,10 +90,10 @@ def select_corpus(train_rows, validation_rows, tokenizer):
 
 
 def _read_rows(split, cache_dir):
-    import pyarrow.parquet as pq
-
     if split not in ("train", "validation"):
         raise ValueError("extended healing permits train and validation only")
+    import pyarrow.parquet as pq
+
     path = wiki.fetch_split(split, cache_dir, offline=True)
     wiki.verify_artifact(path, wiki.ARTIFACTS[split])
     return pq.read_table(path, columns=["text"]).column("text")

@@ -11,7 +11,7 @@ requires-python = ">=3.10"
 dependencies = ["torch", "safetensors"]
 
 [project.optional-dependencies]
-eval = ["transformers", "huggingface-hub"]
+eval = ["transformers", "huggingface-hub", "pyarrow"]
 test = ["pytest"]
 
 [tool.setuptools.packages.find]
