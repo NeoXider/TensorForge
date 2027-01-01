@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "validation_report_sha256": "b7c05bd9f8b14687d23e2be73bae9d8757bcbcb0c69ae248cfa7048d7a237ef9",
+  "model": {
+    "id": "FlameF0X/TinyMoE-100m-2x8-retrained",
+    "revision": "0c1d097c964b949bc0092fa8e99c88c325421167"
+  },
+  "dataset_revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+  "calibration_windows_sha256": "075dac9055ce512985457239615b9559f1a4881c26f2e785145785a3544bef7a",
+  "selected_variants": [
+    "fp32",
+    "int4_group64",
+    "qr_rank128",
+    "qr_rank192",
+    "weight_ternary_rank128"
+  ],
+  "settings": {
+    "train_partitions": 8,
+    "train_tokens_per_partition": 1024,
+    "evaluation_partitions": 4,
+    "evaluation_targets_per_partition": 512,
+    "window_targets": 128,
+    "calibration_cap": 768,
+    "reservoir_seed": 1701,
+    "group_size": 4,
+    "quant_group_size": 64,
+    "qr_choices": {
+      "128": 0.01,
+      "192": 0.1
+    },
+    "residual_rank": 128,
+    "residual_prefit_ridge": 0.01,
+    "residual_bits": 2,
+    "residual_ridge": 0.01,
+    "min_calibration_tokens": 2,
+    "residual_row_chunk": 64,
+    "residual_ceiling": "actual_per_projection_int4_payload",
+    "cpu_threads": 2,
+    "warmup": 1,
+    "repeats": 3
+  }
+}
