@@ -162,6 +162,52 @@ identical seeded probe/selected-expert timings. This is a local matrix-slice
 comparison under bounded fitting memory. Full-model quality, memory and
 inference remain separate measurements.
 
+## Input/output factor orientation study
+
+The tall `w1` projection has 4,096 output features and 768 input features.
+Sharing an output-side basis offers a different parameter budget from sharing
+an input-side basis. The optional fixed study fits both orientations on `w1`
+and retains input-side factors on `w2` (which has the smaller input-side
+coefficient cost for this expert geometry). For the input orientation,
+`W_e ≈ Q_e + A_e B`, with shared `B[rank,in]` and private `A_e[out,rank]`.
+For the output orientation, `W_e ≈ Q_e + U C_e`, with shared `U[out,rank]`
+and private `C_e[rank,in]`. Native output-factor execution applies `C_e` first
+and `U` second. Both orientations fit their residual after decoding the same
+ordinary streamed VQ representation. The report hashes the actual stored
+VQ tensor state and verifies exact equality of each matched `w1` pair.
+
+| Projection | Fixed compared modes |
+|---|---|
+| `w1` | Source MXFP4, INT4, input VQ16 + rank128, input VQ8 + rank128, output VQ16 + rank128, output VQ8 + rank128 |
+| `w2` | Source MXFP4, INT4, input VQ16 + rank128, input VQ8 + rank128 |
+
+The orientation study uses the same rank, expert group, VQ dictionary
+settings, source receipt, synthetic inputs and timing protocol as the
+streamed comparison. The new output-side covariance product is streamed in
+row intervals, with `out × sketch_width` range vectors, one
+`in × sketch_width` intermediate per expert, a small projected Gram and one
+`rank × in` private coefficient scratch matrix. These sizes are explicit
+numerical components, not peak memory estimates. No decoded bank or residual
+bank is retained.
+
+```powershell
+py -3.13 -B -m benchmarks.benchmark_nano_slice --streamed --orientation-study
+```
+
+The default orientation study report is
+`results/benchmark_nano_slice_orientation_cpu.json`. It includes VQ8 and
+VQ16 automatically. An optional trusted `--native-library PATH` uses the
+same one-thread native lookup/INT4 timing protocol for both orientations.
+The report records modes separately for `w1` and `w2`; actual stored tensor
+bytes, error, timings and rank metadata remain directly inspectable for
+each configuration.
+
+Its additional mixed-orientation arithmetic scenarios pair `w1` output-side
+VQ16 or VQ8 with `w2` input-side VQ16 or VQ8, multiplying the measured paired
+group bytes by 32 × 28 and adding the same fixed text remainder. The scenario
+estimates are storage arithmetic from measured slice sizes and make no
+assertion about full-model accuracy or throughput.
+
 The report's arithmetic extrapolation uses each measured paired 16-expert
 payload multiplied by 32 groups across 28 main routed layers, then adds
 the unchanged 5,466,821,280-byte text GGUF remainder from the

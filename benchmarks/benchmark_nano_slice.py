@@ -33,6 +33,7 @@ from tensorforge.embedding import unique_storage_nbytes
 from tensorforge.mxfp4 import MXFP4Bank
 from tensorforge.native_int4 import NativeInt4, native_int4_workspace_bytes
 from tensorforge.native_lookup import NativeLookup, native_workspace_bytes
+from tensorforge.output_basis import OutputQuantizedCorrection, OutputSharedBasis, fit_output_correction_streamed
 from tensorforge.quantized_correction import QuantizedCorrection, _decoded_residual
 from tensorforge.randomized_basis import factorize_group_randomized
 from tensorforge.vector_codebook import pack_vector_codebook
@@ -53,6 +54,11 @@ VQ_OPTIONS = dict(scale_group_size=64, codebook_size=256, stages=1, seed=0,
                   sample_size=4096, iterations=6, chunk_size=4096)
 MODES = ("source_mxfp4", "int4_group64", "shared_random_rank128_g16", "hybrid_vq16_random_rank128_g16")
 OPTIONAL_MODE = "hybrid_vq8_random_rank128_g16"
+OUTPUT_D16 = "hybrid_vq16_output_random_rank128_g16"
+OUTPUT_D8 = "hybrid_vq8_output_random_rank128_g16"
+OUTPUT_MODES = (OUTPUT_D16, OUTPUT_D8)
+ORIENTATION_INPUT_MODES = ("source_mxfp4", "int4_group64", "hybrid_vq16_random_rank128_g16", OPTIONAL_MODE)
+ORIENTATION_MODES = {"w1": (*ORIENTATION_INPUT_MODES, *OUTPUT_MODES), "w2": ORIENTATION_INPUT_MODES}
 PROBE_SEED = 1701
 PROBE_ROWS = 32
 STREAM_ROW_CHUNK = 128
@@ -174,22 +180,24 @@ def apply(codec, idx, inputs):
     return F.linear(inputs, expert_weight(codec, idx)) if isinstance(codec, tuple) else codec.apply(idx, inputs)
 
 
-def _shared_factors(codec: SharedBasis, idx: int) -> tuple[PackedInt4, PackedInt4]:
+def _projection_factors(codec: SharedBasis | OutputSharedBasis, idx: int) -> tuple[PackedInt4, PackedInt4]:
     group, member = divmod(idx, codec.group_size)
     basis, coefficient = codec.groups[group].basis, codec.groups[group].coefficients[member]
     if not isinstance(basis, PackedInt4) or not isinstance(coefficient, PackedInt4):
         raise ValueError("native shared projection requires packed INT4 factors")
-    return basis, coefficient
+    # Input-side factors are C_e B (B first). Output-side factors are U C_e
+    # (C_e first); in both cases return the actual execution order.
+    return (coefficient, basis) if isinstance(codec, OutputSharedBasis) else (basis, coefficient)
 
 
 def native_apply(codec, idx, inputs, native):
     int4, lookup = native
     if isinstance(codec, tuple):
         return int4.apply(codec[idx], inputs, fallback=False)
-    if isinstance(codec, SharedBasis):
-        basis, coefficient = _shared_factors(codec, idx)
-        return int4.apply(coefficient, int4.apply(basis, inputs, fallback=False), fallback=False)
-    if isinstance(codec, QuantizedCorrection):
+    if isinstance(codec, (SharedBasis, OutputSharedBasis)):
+        first, second = _projection_factors(codec, idx)
+        return int4.apply(second, int4.apply(first, inputs, fallback=False), fallback=False)
+    if isinstance(codec, (QuantizedCorrection, OutputQuantizedCorrection)):
         vq = lookup.apply(codec.base, idx, inputs, fallback=False)
         return vq + native_apply(codec.correction, idx, inputs, native)
     raise ValueError("no native path for the original MXFP4 source")
@@ -202,15 +210,15 @@ def native_workspace(codec, idx, inputs):
         return {"max_explicit_kernel_scratch_bytes": stats["total_explicit_workspace_bytes"],
                 "factor_intermediate_bytes": 0, "base_projection_output_bytes": 0,
                 "returned_output_bytes": stats["returned_output_bytes"]}
-    if isinstance(codec, SharedBasis):
-        basis, coefficient = _shared_factors(codec, idx)
-        intermediate = torch.empty((*inputs.shape[:-1], basis.shape[0]), dtype=torch.float32)
-        first = native_int4_workspace_bytes(basis, inputs)
-        second = native_int4_workspace_bytes(coefficient, intermediate)
-        return {"max_explicit_kernel_scratch_bytes": max(first["total_explicit_workspace_bytes"], second["total_explicit_workspace_bytes"]),
+    if isinstance(codec, (SharedBasis, OutputSharedBasis)):
+        first, second = _projection_factors(codec, idx)
+        intermediate = torch.empty((*inputs.shape[:-1], first.shape[0]), dtype=torch.float32)
+        first_stats = native_int4_workspace_bytes(first, inputs)
+        second_stats = native_int4_workspace_bytes(second, intermediate)
+        return {"max_explicit_kernel_scratch_bytes": max(first_stats["total_explicit_workspace_bytes"], second_stats["total_explicit_workspace_bytes"]),
                 "factor_intermediate_bytes": intermediate.numel() * intermediate.element_size(),
-                "base_projection_output_bytes": 0, "returned_output_bytes": second["returned_output_bytes"]}
-    if isinstance(codec, QuantizedCorrection):
+                "base_projection_output_bytes": 0, "returned_output_bytes": second_stats["returned_output_bytes"]}
+    if isinstance(codec, (QuantizedCorrection, OutputQuantizedCorrection)):
         stats = native_workspace_bytes(codec.base, idx, inputs)
         factor = native_workspace(codec.correction, idx, inputs)
         factor["max_explicit_kernel_scratch_bytes"] = max(factor["max_explicit_kernel_scratch_bytes"],
@@ -473,10 +481,15 @@ def fit_streamed_variant(mode, source_bank, rows, *, rank=RANK, group_size=GROUP
             monitor.sample(force=True)
         correction = factor(residual_row_source(rows, encoded))
         return QuantizedCorrection(encoded, correction, "base-first")
+    if mode in OUTPUT_MODES:
+        options = {**VQ_OPTIONS, **RANDOMIZED_OPTIONS, "row_chunk": row_chunk}
+        return fit_output_correction_streamed(rows, rank=rank, group_size=group_size,
+                                              block_size=8 if mode == OUTPUT_D8 else 16,
+                                              quantize=True, quant_group_size=QUANT_GROUP_SIZE, **options)
     raise ValueError("unknown streamed Nano slice mode")
 
 
-def streamed_memory_components(shape, rank, group_size, row_chunk):
+def streamed_memory_components(shape, rank, group_size, row_chunk, *, include_output=False):
     """Major explicit numerical tensor sizes, with actual codec bytes reported separately."""
     experts, out, inp = shape
     members = min(experts, group_size)
@@ -484,7 +497,7 @@ def streamed_memory_components(shape, rank, group_size, row_chunk):
     actual_rank = min(rank, inp, members * out)
     width = min(inp, members * out, actual_rank + RANDOMIZED_OPTIONS["oversample"])
     count = experts * out * inp
-    return {
+    components = {
         "scope": "explicit major component estimates, not summed peak RSS or allocator bound",
         "dense_decoded_bank_bytes_avoided": count * 4,
         "max_single_decoded_expert_bytes": out * inp * 4,
@@ -502,6 +515,45 @@ def streamed_memory_components(shape, rank, group_size, row_chunk):
         "vq16_assignment_block_fp32_bytes": min(VQ_OPTIONS["chunk_size"], experts * out * ((inp + 15) // 16)) * 16 * 4,
         "vq_assignment_distance_fp32_bytes_upper_estimate": VQ_OPTIONS["chunk_size"] * VQ_OPTIONS["codebook_size"] * 4,
     }
+    if include_output:
+        output_rank = min(rank, out, members * inp)
+        output_width = min(out, members * inp, output_rank + RANDOMIZED_OPTIONS["oversample"])
+        components.update(
+            output_randomized_output_by_width_fp32_bytes_per_matrix=out * output_width * 4,
+            output_randomized_input_by_width_fp32_bytes_per_matrix=inp * output_width * 4,
+            output_randomized_small_gram_fp32_bytes=output_width * output_width * 4,
+            output_one_expert_coefficient_fp32_bytes=output_rank * inp * 4,
+            output_shared_basis_fp32_bytes=out * output_rank * 4,
+        )
+    return components
+
+
+def _vector_payload_sha256(codec):
+    """Hash the actual VQ state for matched-orientation dictionary verification."""
+    tensors, metadata = codec.tensor_state()
+    digest = hashlib.sha256(json.dumps(metadata, sort_keys=True, separators=(",", ":")).encode())
+    for name in sorted(tensors):
+        tensor = tensors[name].detach().cpu().contiguous()
+        header = json.dumps([name, str(tensor.dtype), list(tensor.shape)], separators=(",", ":")).encode()
+        digest.update(len(header).to_bytes(8, "little"))
+        digest.update(header)
+        digest.update(memoryview(tensor.reshape(-1).view(torch.uint8).numpy()))
+    return digest.hexdigest()
+
+
+def _record_orientation_pairs(report):
+    configs = report["configs"]
+    pairs = report.setdefault("matched_vector_bases", {})
+    for input_mode, output_mode in ((ORIENTATION_INPUT_MODES[2], OUTPUT_D16), (OPTIONAL_MODE, OUTPUT_D8)):
+        if input_mode not in configs or output_mode not in configs:
+            continue
+        first, second = configs[input_mode], configs[output_mode]
+        identical = (first["base_payload_bytes"] == second["base_payload_bytes"]
+                     and first["base_payload_sha256"] == second["base_payload_sha256"])
+        pairs[output_mode] = {"input_mode": input_mode, "identical_vector_payload": identical}
+        failure = f"{output_mode}: vector base differs from matched input-side fit"
+        if not identical and failure not in report["failures"]:
+            report["failures"].append(failure)
 
 
 def _streamed_metrics(codec, rows, probes, reference_outputs, row_chunk, monitor):
@@ -549,7 +601,7 @@ def benchmark_projection_streamed(bank, scratch, *, modes=MODES, batches=(1, 8),
                                   rank=RANK, group_size=GROUP_SIZE, native=None, checkpoint=None,
                                   row_chunk=STREAM_ROW_CHUNK, monitor=None):
     """Compare the identical selected packed bank without a dense decoded bank or residual."""
-    if not modes or any(mode not in (*MODES, OPTIONAL_MODE) for mode in modes):
+    if not modes or any(mode not in (*MODES, OPTIONAL_MODE, *OUTPUT_MODES) for mode in modes):
         raise ValueError("invalid Nano benchmark modes")
     if not batches or any(type(batch) is not int or not 1 <= batch <= PROBE_ROWS for batch in batches):
         raise ValueError("invalid batch sizes")
@@ -559,13 +611,14 @@ def benchmark_projection_streamed(bank, scratch, *, modes=MODES, batches=(1, 8),
     monitor = monitor if monitor is not None else StreamedResourceMonitor()
     projection_start = len(monitor.observations)
     rows = guarded_row_source(bank, monitor)
+    orientation = any(mode in OUTPUT_MODES for mode in modes)
     probes = torch.randn(PROBE_ROWS, bank.shape[-1], generator=torch.Generator().manual_seed(PROBE_SEED))
     digest = hashlib.sha256(memoryview(probes.numpy()).cast("B")).hexdigest()
     count = math.prod(bank.shape)
     report = {"shape": list(bank.shape), "source_payload_bytes": bank.nbytes, "logical_weight_count": count,
               "probe_rows": PROBE_ROWS, "probe_seed": PROBE_SEED, "probe_sha256": digest,
               "streamed": True, "row_chunk": row_chunk, "explicit_memory_components_bytes":
-                  streamed_memory_components(bank.shape, rank, group_size, row_chunk),
+                  streamed_memory_components(bank.shape, rank, group_size, row_chunk, include_output=orientation),
               "configs": {}, "failures": []}
 
     def publish():
@@ -615,11 +668,14 @@ def benchmark_projection_streamed(bank, scratch, *, modes=MODES, batches=(1, 8),
                       "fit_seconds": fit_seconds, "roundtrip_exact": True,
                       "explicit_compact_payload_bytes": payload, "roundtrip_two_codec_payload_bytes": 2 * payload,
                       **_streamed_metrics(restored, rows, probes, reference_outputs, row_chunk, monitor)}
-            if isinstance(restored, SharedBasis):
+            if isinstance(restored, (SharedBasis, OutputSharedBasis)):
                 result["actual_ranks"] = list(restored.ranks)
-            elif isinstance(restored, QuantizedCorrection):
+            elif isinstance(restored, (QuantizedCorrection, OutputQuantizedCorrection)):
                 result.update(actual_ranks=list(restored.correction.ranks), base_payload_bytes=restored.base.nbytes,
                               correction_payload_bytes=restored.correction.nbytes)
+                if orientation:
+                    result["factor_orientation"] = "output" if isinstance(restored, OutputQuantizedCorrection) else "input"
+                    result["base_payload_sha256"] = _vector_payload_sha256(restored.base)
             result["reference_timing"] = {}
             for batch in batches:
                 monitor.sample(force=True)
@@ -641,6 +697,8 @@ def benchmark_projection_streamed(bank, scratch, *, modes=MODES, batches=(1, 8),
             result["resource_samples"] = monitor.summary(mode_start)
             result["max_sampled_combined_rss_bytes"] = result["resource_samples"]["max_sampled_combined_rss_bytes"]
             report["configs"][mode] = result
+            if orientation:
+                _record_orientation_pairs(report)
             print(mode, "shape", bank.shape, "bytes", payload, "weight SSE", result["weight_relative_sse"], flush=True)
         except StreamedResourceError as exc:
             _streamed_failure(report, mode, exc)
@@ -668,6 +726,28 @@ def extrapolate(projections):
     }
 
 
+def extrapolate_orientations(projections):
+    """Arithmetic scenarios for one measured output-side w1 and input-side w2 pair."""
+    w1 = projections.get("w1", {}).get("configs", {})
+    w2 = projections.get("w2", {}).get("configs", {})
+    estimates = {}
+    for left, left_mode in ((16, OUTPUT_D16), (8, OUTPUT_D8)):
+        for right, right_mode in ((16, ORIENTATION_INPUT_MODES[2]), (8, OPTIONAL_MODE)):
+            if left_mode not in w1 or right_mode not in w2:
+                continue
+            left_bytes = w1[left_mode]["payload_bytes"]
+            right_bytes = w2[right_mode]["payload_bytes"]
+            group = left_bytes + right_bytes
+            estimates[f"w1_output_d{left}_w2_input_d{right}"] = {
+                "w1_mode": left_mode, "w2_mode": right_mode,
+                "w1_payload_bytes": left_bytes, "w2_payload_bytes": right_bytes,
+                "paired_group_payload_bytes": group,
+                "estimated_text_weight_bytes": group * MAIN_ROUTED_GROUPS + FIXED_TEXT_REMAINDER_BYTES,
+            }
+    return {"scope": "arithmetic only: repeated per-group output-side w1 and input-side w2 weight payloads, plus the fixed text GGUF remainder; excludes new container metadata",
+            "groups": MAIN_ROUTED_GROUPS, "fixed_text_remainder_bytes": FIXED_TEXT_REMAINDER_BYTES, "estimates": estimates}
+
+
 def public_streamed_receipt(manifest):
     """Publish the validated, named/hash-only receipt fields, excluding nested extras."""
     fields = ("schema", "model_id", "revision", "layer", "expert_ids", "packed_payload_bytes")
@@ -686,7 +766,10 @@ def public_streamed_receipt(manifest):
 def run(args):
     torch.set_num_threads(2)
     torch.set_num_interop_threads(1)
+    orientation = getattr(args, "orientation_study", False)
     monitor = StreamedResourceMonitor() if args.streamed else None
+    if orientation and monitor is None:
+        raise ValueError("orientation study requires streamed fitting")
     if monitor is None:
         free = check_resources(starting=True)
     else:
@@ -726,6 +809,14 @@ def run(args):
             "Streamed fitting never holds a decoded FP32 bank or residual bank; metric/reference phases use at most one "
             "selected decoded expert plus row tiles and compact/serialization scratch. RSS/free RAM are sampled, not peak memory."
         )
+    if orientation:
+        report["scope"] = "official packed Nano layer5 expert group reference, streamed input/output orientation study"
+        report["settings"]["orientation_study"] = True
+        report["settings"]["projection_modes"] = {key: list(modes) for key, modes in ORIENTATION_MODES.items()}
+        report["settings"]["modes"] = list(ORIENTATION_MODES["w1"])
+        report["limitations"].append(
+            "Output-side residual factors are compared only on the taller w1 bank; w2 uses input-side factors. Matched w1 vector bases are checked by actual payload hash."
+        )
     native = None
     if args.native_library is not None:
         library = args.native_library.resolve(strict=True)
@@ -748,8 +839,9 @@ def run(args):
                                                       checkpoint=checkpoint)
                 else:
                     monitor.sample(force=True)
+                    modes = ORIENTATION_MODES[name] if orientation else tuple(report["settings"]["modes"])
                     projection = benchmark_projection_streamed(
-                        bank, scratch / name, modes=tuple(report["settings"]["modes"]),
+                        bank, scratch / name, modes=modes,
                         batches=tuple(report["settings"]["batches"]), native=native,
                         checkpoint=checkpoint, monitor=monitor,
                     )
@@ -758,6 +850,8 @@ def run(args):
                 activation._write_report(args.out, report)
                 gc.collect()
         report["extrapolation"] = extrapolate(report["projections"])
+        if orientation:
+            report["orientation_extrapolation"] = extrapolate_orientations(report["projections"])
     except Exception as exc:
         if monitor is None:
             report["failures"].append(f"{type(exc).__name__}: {exc}")
@@ -777,12 +871,19 @@ def main(argv=None):
     parser.add_argument("--cache-dir", type=Path, default=source.DEFAULT_CACHE)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--streamed", action="store_true", help="fit from bounded source/residual row tiles instead of decoding a bank")
+    parser.add_argument("--orientation-study", action="store_true",
+                        help="compare VQ8/16 input/output factors on w1 and input factors on w2 (requires --streamed)")
     parser.add_argument("--native-library", type=Path, help="explicit trusted local native lookup/INT4 library")
     parser.add_argument("--include-vq8", action="store_true", help="add the higher-rate VQ8 hybrid")
     parser.add_argument("--batch32", action="store_true", help="also time batch 32 per expert")
     args = parser.parse_args(argv)
+    if args.orientation_study and not args.streamed:
+        parser.error("--orientation-study requires --streamed")
     if args.out is None:
-        filename = "benchmark_nano_slice_streamed_cpu.json" if args.streamed else "benchmark_nano_slice_cpu.json"
+        if args.orientation_study:
+            filename = "benchmark_nano_slice_orientation_cpu.json"
+        else:
+            filename = "benchmark_nano_slice_streamed_cpu.json" if args.streamed else "benchmark_nano_slice_cpu.json"
         args.out = ROOT / "results" / filename
     args.out = args.out.resolve()
     if not args.out.is_relative_to(ROOT / "results") or args.out.suffix != ".json" or args.out.exists():
