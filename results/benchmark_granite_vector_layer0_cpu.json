@@ -1,0 +1,559 @@
+{
+  "schema": 1,
+  "scope": "Granite BF16 selected-layer exploratory model comparison",
+  "model": {
+    "id": "ibm-granite/granite-3.0-1b-a400m-instruct",
+    "revision": "ffec3c35bdfd97a06f0b4cd5fcc92cd9b1584445",
+    "verified_checkpoint_bytes": 2673985163
+  },
+  "dataset": {
+    "id": "Salesforce/wikitext",
+    "revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+    "config": "wikitext-2-raw-v1",
+    "artifacts": {
+      "train": "e83889baabc497075506f91975be5fac0d45c5290b6b20582c8cd1e853d0c9f7",
+      "validation": "204929b7ff9d6184953f867dedb860e40aa69c078fc1e54b3baaa8fb28511c4c"
+    }
+  },
+  "data": {
+    "calibration": {
+      "split": "train",
+      "window_indices": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          4,
+          0
+        ],
+        [
+          5,
+          0
+        ],
+        [
+          6,
+          0
+        ],
+        [
+          7,
+          0
+        ]
+      ],
+      "input_tokens": 1024,
+      "window_ids_sha256": "802104d02bba894f1db5849149eaa63692b6c83d48e12e57eeae62b021097b55",
+      "row_partition_bounds": [
+        [
+          0,
+          4589
+        ],
+        [
+          4589,
+          9179
+        ],
+        [
+          9179,
+          13769
+        ],
+        [
+          13769,
+          18359
+        ],
+        [
+          18359,
+          22948
+        ],
+        [
+          22948,
+          27538
+        ],
+        [
+          27538,
+          32128
+        ],
+        [
+          32128,
+          36718
+        ]
+      ],
+      "prediction_targets": 0
+    },
+    "evaluation": {
+      "split": "validation",
+      "window_indices": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          32
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          32
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          2,
+          32
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          3,
+          32
+        ]
+      ],
+      "input_tokens": 264,
+      "window_ids_sha256": "31d352b85c241a49f8b35ec05970c1b0b446f756fb5901d2853c9912e8ef114e",
+      "row_partition_bounds": [
+        [
+          0,
+          940
+        ],
+        [
+          940,
+          1880
+        ],
+        [
+          1880,
+          2820
+        ],
+        [
+          2820,
+          3760
+        ]
+      ],
+      "prediction_targets": 256
+    },
+    "position_definition": "partition index and offset in its independent Granite-tokenized row stream"
+  },
+  "settings": {
+    "selected_layers": [
+      0
+    ],
+    "modes": {
+      "original": {
+        "kind": "original",
+        "dtype": "bfloat16"
+      },
+      "identity_custom": {
+        "kind": "identity"
+      },
+      "expert_int4": {
+        "kind": "int4",
+        "quant_group_size": 64
+      },
+      "vq1x4": {
+        "kind": "vq",
+        "scale_group_size": 64,
+        "codebook_size": 256,
+        "seed": 0,
+        "sample_size": 4096,
+        "iterations": 6,
+        "chunk_size": 4096,
+        "block_size": 4,
+        "stages": 1,
+        "ideal_index_bits_per_weight": 2.0,
+        "input_block_padding_counted": true
+      },
+      "hybrid_base_first_vq1x4": {
+        "kind": "hybrid",
+        "scale_group_size": 64,
+        "codebook_size": 256,
+        "seed": 0,
+        "sample_size": 4096,
+        "iterations": 6,
+        "chunk_size": 4096,
+        "block_size": 4,
+        "stages": 1,
+        "ideal_index_bits_per_weight": 2.0,
+        "input_block_padding_counted": true,
+        "rank": 128,
+        "group_size": 4,
+        "quant_group_size": 64,
+        "ridge": 0.01,
+        "orthonormalize": true,
+        "calibration": "official train only",
+        "order": "base-first"
+      }
+    },
+    "calibration_cap": 128,
+    "reservoir_seed": 1701,
+    "threads": 2,
+    "warmup": 1,
+    "repeats": 3,
+    "timing_prompt_tokens": 32
+  },
+  "environment": {
+    "device": "cpu",
+    "dtype": "bfloat16",
+    "torch": "2.14.1+cpu"
+  },
+  "model_byte_accounting": {
+    "original_model_payload_bytes": 2669256704,
+    "original_expert_payload_bytes": 2415919104,
+    "selected_raw_expert_bytes": 100663296,
+    "unselected_raw_expert_bytes": 2315255808,
+    "unchanged_nonexpert_bytes": 253337600,
+    "selected_original_elements": 50331648,
+    "accounting_scope": "unique underlying weight storage; tied weights counted once",
+    "selected_raw_serialized_bytes": 100663472
+  },
+  "selected_variants": [
+    "original",
+    "identity_custom",
+    "expert_int4",
+    "vq1x4",
+    "hybrid_base_first_vq1x4"
+  ],
+  "configs": {
+    "original": {
+      "selected_expert_payload_bytes": 100663296,
+      "selected_expert_codec_bytes": 100663296,
+      "selected_expert_serialized_bytes": 100663472,
+      "selected_expert_serialization_method": "separate raw BF16 expert banks",
+      "selected_expert_effective_bpw": 16.0,
+      "unselected_raw_expert_bytes": 2315255808,
+      "unchanged_nonexpert_bytes": 253337600,
+      "full_model_payload_bytes": 2669256704,
+      "raw_other_plus_serialized_selected_bytes": 2669256880,
+      "selected_compression_ratio": 1.0,
+      "full_model_compression_ratio": 1.0,
+      "expert_fit_seconds": 0.0,
+      "quality_vs_bf16_teacher": {
+        "n_tokens": 256,
+        "nll": 3.5044984966516495,
+        "perplexity": 33.264757281409175,
+        "top1_teacher_agreement": 1.0,
+        "kl_teacher_mean": 0.0
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 2.7245420999825,
+          "times_s": [
+            2.921437400014838,
+            2.6439071999920998,
+            2.7245420999825
+          ],
+          "tokens": 32,
+          "tokens_per_s": 11.745092872745676
+        },
+        "decode_4steps": {
+          "median_s": 0.8332287000084762,
+          "times_s": [
+            0.8332287000084762,
+            0.9211783999926411,
+            0.7848304999934044
+          ],
+          "tokens_per_s": 4.800602763634173,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "max_sampled_combined_rss_bytes": 3171794944
+    },
+    "identity_custom": {
+      "selected_expert_payload_bytes": 100663296,
+      "selected_expert_codec_bytes": 100663296,
+      "selected_expert_serialized_bytes": 100663472,
+      "selected_expert_serialization_method": "separate raw BF16 expert banks",
+      "selected_expert_effective_bpw": 16.0,
+      "unselected_raw_expert_bytes": 2315255808,
+      "unchanged_nonexpert_bytes": 253337600,
+      "full_model_payload_bytes": 2669256704,
+      "raw_other_plus_serialized_selected_bytes": 2669256880,
+      "selected_compression_ratio": 1.0,
+      "full_model_compression_ratio": 1.0,
+      "expert_fit_seconds": 0.00016330002108588815,
+      "quality_vs_bf16_teacher": {
+        "nll": 3.5044984966516495,
+        "top1_teacher_agreement": 1.0,
+        "kl_teacher_mean": 0.0,
+        "n_tokens": 256,
+        "perplexity": 33.264757281409175,
+        "max_abs_logit_difference": 0.0
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 2.74728059998597,
+          "times_s": [
+            2.7443805999937467,
+            2.7511845999979414,
+            2.74728059998597
+          ],
+          "tokens": 32,
+          "tokens_per_s": 11.647881909173536
+        },
+        "decode_4steps": {
+          "median_s": 0.6811524999793619,
+          "times_s": [
+            0.8437129000085406,
+            0.6811524999793619,
+            0.6763675999827683
+          ],
+          "tokens_per_s": 5.872400086795828,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "max_sampled_combined_rss_bytes": 3235614720
+    },
+    "expert_int4": {
+      "selected_expert_payload_bytes": 26738688,
+      "selected_expert_codec_bytes": 26738688,
+      "selected_expert_serialized_bytes": 26755584,
+      "selected_expert_serialization_method": "core_save_safetensors",
+      "selected_expert_effective_bpw": 4.25,
+      "unselected_raw_expert_bytes": 2315255808,
+      "unchanged_nonexpert_bytes": 253337600,
+      "full_model_payload_bytes": 2595332096,
+      "raw_other_plus_serialized_selected_bytes": 2595348992,
+      "selected_compression_ratio": 3.764705882352941,
+      "full_model_compression_ratio": 1.0284836796469843,
+      "expert_fit_seconds": 0.4775460999808274,
+      "quality_vs_bf16_teacher": {
+        "nll": 3.5209905803203583,
+        "top1_teacher_agreement": 0.9375,
+        "kl_teacher_mean": 0.015731093240901828,
+        "n_tokens": 256,
+        "perplexity": 33.817911234769454
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 2.645494199998211,
+          "times_s": [
+            2.645494199998211,
+            2.5847851000144146,
+            2.7011166000156663
+          ],
+          "tokens": 32,
+          "tokens_per_s": 12.096038615401856
+        },
+        "decode_4steps": {
+          "median_s": 0.7856271000055131,
+          "times_s": [
+            0.7856271000055131,
+            0.6954491999931633,
+            0.9792672999901697
+          ],
+          "tokens_per_s": 5.0914740593494425,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "max_sampled_combined_rss_bytes": 3261751296
+    },
+    "vq1x4": {
+      "selected_expert_payload_bytes": 14159872,
+      "selected_expert_codec_bytes": 14159872,
+      "selected_expert_serialized_bytes": 14160728,
+      "selected_expert_serialization_method": "core_save_safetensors",
+      "selected_expert_effective_bpw": 2.2506510416666665,
+      "unselected_raw_expert_bytes": 2315255808,
+      "unchanged_nonexpert_bytes": 253337600,
+      "full_model_payload_bytes": 2582753280,
+      "raw_other_plus_serialized_selected_bytes": 2582754136,
+      "selected_compression_ratio": 7.109054093144345,
+      "full_model_compression_ratio": 1.0334927167336712,
+      "expert_fit_seconds": 14.161009200004628,
+      "quality_vs_bf16_teacher": {
+        "nll": 3.7448141872882843,
+        "top1_teacher_agreement": 0.7421875,
+        "kl_teacher_mean": 0.35850481502711773,
+        "n_tokens": 256,
+        "perplexity": 42.30114639781933
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 3.037486099987291,
+          "times_s": [
+            2.9765419000177644,
+            3.166362800024217,
+            3.037486099987291
+          ],
+          "tokens": 32,
+          "tokens_per_s": 10.535027633586173
+        },
+        "decode_4steps": {
+          "median_s": 1.1246095999958925,
+          "times_s": [
+            1.2420570999966003,
+            0.9773387000022922,
+            1.1246095999958925
+          ],
+          "tokens_per_s": 3.556789840683033,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "max_sampled_combined_rss_bytes": 3233734656
+    },
+    "hybrid_base_first_vq1x4": {
+      "selected_expert_payload_bytes": 19451904,
+      "selected_expert_codec_bytes": 19451904,
+      "selected_expert_serialized_bytes": 19467600,
+      "selected_expert_serialization_method": "core_save_safetensors",
+      "selected_expert_effective_bpw": 3.091796875,
+      "selected_vq_payload_bytes": 14159872,
+      "selected_correction_payload_bytes": 5292032,
+      "unselected_raw_expert_bytes": 2315255808,
+      "unchanged_nonexpert_bytes": 253337600,
+      "full_model_payload_bytes": 2588045312,
+      "raw_other_plus_serialized_selected_bytes": 2588061008,
+      "selected_compression_ratio": 5.174984207201516,
+      "full_model_compression_ratio": 1.0313794320460492,
+      "expert_fit_seconds": 17.397604199999478,
+      "quality_vs_bf16_teacher": {
+        "nll": 3.5994320064783096,
+        "top1_teacher_agreement": 0.83203125,
+        "kl_teacher_mean": 0.16095302579924464,
+        "n_tokens": 256,
+        "perplexity": 36.577452786090824
+      },
+      "timing": {
+        "forward_prefill": {
+          "median_s": 2.6000395999872126,
+          "times_s": [
+            2.6239324000198394,
+            2.5719629999948665,
+            2.6000395999872126
+          ],
+          "tokens": 32,
+          "tokens_per_s": 12.307504854986586
+        },
+        "decode_4steps": {
+          "median_s": 0.9365821999963373,
+          "times_s": [
+            0.9547606999985874,
+            0.8110199999937322,
+            0.9365821999963373
+          ],
+          "tokens_per_s": 4.270847769705257,
+          "note": "initial cached prefill excluded; fixed identical next token"
+        }
+      },
+      "max_sampled_combined_rss_bytes": 3249532928
+    }
+  },
+  "matched_activation_pairs": {},
+  "failures": [],
+  "limitations": [
+    "Official train and validation only; 256 English Wikipedia targets, no test split access in this experiment.",
+    "Only explicitly selected expert layers are replaced; original BF16 parameters remain in all other layers.",
+    "Selected serialized files are measured; adding raw untouched weight bytes is a size accounting sum, not a complete archive.",
+    "RSS samples include retained original experts, teacher logits and selected calibration buffers; transient peaks can be missed.",
+    "Three warm CPU reference timing observations use true cached decode with prefill excluded; no fused-kernel claim."
+  ],
+  "calibration_coverage": {
+    "sample_cap_per_expert": 128,
+    "experts": 32,
+    "covered_experts": 32,
+    "rare_lt8_samples": 0,
+    "clipped_experts": 30,
+    "routed_total": 8192,
+    "retained_total": 3969,
+    "samples_per_expert": {
+      "min": 45,
+      "median": 128.0,
+      "max": 128
+    },
+    "capture_payload_bytes": 24401412,
+    "layers": [
+      {
+        "routed_rows": [
+          252,
+          162,
+          287,
+          404,
+          191,
+          158,
+          322,
+          327,
+          186,
+          242,
+          345,
+          216,
+          314,
+          288,
+          350,
+          178,
+          192,
+          234,
+          84,
+          312,
+          45,
+          217,
+          310,
+          265,
+          267,
+          381,
+          151,
+          252,
+          131,
+          320,
+          182,
+          627
+        ],
+        "retained_rows": [
+          128,
+          128,
+          128,
+          128,
+          128,
+          128,
+          128,
+          128,
+          128,
+          128,
+          128,
+          128,
+          128,
+          128,
+          128,
+          128,
+          128,
+          128,
+          84,
+          128,
+          45,
+          128,
+          128,
+          128,
+          128,
+          128,
+          128,
+          128,
+          128,
+          128,
+          128,
+          128
+        ],
+        "missing_experts": [],
+        "bytes": 24401412
+      }
+    ],
+    "capture_seconds": 87.91410160000669,
+    "selected_layer_indices": [
+      0
+    ]
+  }
+}

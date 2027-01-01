@@ -1,6 +1,7 @@
 """Granite adapters on tiny deterministic CPU fixtures; never fetch weights."""
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 import sys
 
@@ -12,9 +13,13 @@ from torch import nn
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from benchmarks.granite_adapter import (
     build_granite_compact,
+    build_granite_encoded,
     extract_granite_experts,
     granite_expert_slots,
 )
+from tensorforge.codec import factorize_group
+from tensorforge.quantized_correction import fit_quantized_correction
+from tensorforge.vector_codebook import pack_vector_codebook
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -61,6 +66,17 @@ def oracle(states, indices, weights, gate_for, down_for, num_experts):
     return torch.stack(rows)
 
 
+def fit_fixture_codec(mode, weights):
+    if mode == "shared":
+        return factorize_group(weights, rank=3, group_size=2, quant_group_size=4)
+    options = dict(block_size=3, scale_group_size=5, codebook_size=8, stages=1,
+                   seed=11, sample_size=64, iterations=2, chunk_size=32)
+    if mode == "vector":
+        return pack_vector_codebook(weights, **options)
+    return fit_quantized_correction(weights, rank=3, group_size=2, quant_group_size=4,
+                                    order=mode, **options)
+
+
 @pytest.mark.parametrize("mode", ["identity", "int4", "shared"])
 def test_routes_against_dense_oracle(mode, routes):
     original = FixtureExperts()
@@ -83,6 +99,59 @@ def test_routes_against_dense_oracle(mode, routes):
     assert torch.allclose(compact(x, idx, w), expected, atol=1e-6, rtol=2e-5)
     assert torch.equal(compact(x, torch.full_like(idx, 4), w), torch.zeros_like(x))
     assert compact(x[:0], idx[:0], w[:0]).shape == (0, 8)
+
+
+@pytest.mark.parametrize("mode", ["shared", "vector", "base-first", "factor-first"])
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
+def test_prefitted_codecs_route_selected_experts_and_preserve_dtype(mode, dtype, routes, monkeypatch):
+    original = FixtureExperts().to(dtype=dtype)
+    weights = extract_granite_experts(original)
+    gate = fit_fixture_codec(mode, weights.gate_up)
+    down = fit_fixture_codec(mode, weights.down)
+    compact = build_granite_encoded(original, gate, down)
+    assert compact.gate_up is gate and compact.down is down
+    assert compact.storage_objects[0] is gate and compact.storage_objects[1] is down
+    assert compact.nbytes == gate.nbytes + down.nbytes and compact.original_nbytes == weights.nbytes
+    assert set(compact.parameters()).isdisjoint(original.parameters())
+    x, idx, w = routes
+    x = x.to(dtype=dtype)
+    expected = oracle(x, idx, w, lambda i: gate.expert_weight(i, dtype),
+                      lambda i: down.expert_weight(i, dtype), 4)
+    # The direct adapter must call each codec's selected apply rather than
+    # materializing complete expert weights to execute.
+    monkeypatch.setattr(type(gate), "expert_weight", lambda *_: pytest.fail("must use selected apply"))
+    actual = compact(x, idx, w)
+    assert actual.dtype == dtype
+    if dtype == torch.float32:
+        torch.testing.assert_close(actual, expected, atol=2e-6, rtol=3e-5)
+    else:
+        torch.testing.assert_close(actual, expected, atol=7e-4, rtol=0.06)
+    torch.testing.assert_close(compact(x, torch.full_like(idx, 4), w), torch.zeros_like(x), rtol=0, atol=0)
+    assert compact(x[:0], idx[:0], w[:0]).shape == (0, 8)
+
+
+def test_prefitted_banks_validate_shape_device_and_type():
+    original = FixtureExperts()
+    weights = extract_granite_experts(original)
+    gate = fit_fixture_codec("shared", weights.gate_up)
+    down = fit_fixture_codec("vector", weights.down)
+    compact = build_granite_encoded(original, gate, down)
+    assert compact.gate_up is gate and compact.down is down
+    with pytest.raises(ValueError, match="shape"):
+        build_granite_encoded(original, down, gate)
+    with pytest.raises(TypeError, match="SharedBasis"):
+        build_granite_encoded(original, object(), down)
+    with pytest.raises(ValueError, match="device"):
+        build_granite_encoded(original, gate, down, device="meta")
+    # The constructed SharedBasis itself historically permits mixed group
+    # devices. Reject this before attaching, without touching a real GPU.
+    mixed_group = replace(gate.groups[0], basis=gate.groups[0].basis.to("meta"))
+    mixed = replace(gate, groups=(mixed_group, *gate.groups[1:]))
+    with pytest.raises(ValueError, match="device"):
+        build_granite_encoded(original, mixed, down)
+    original.act_fn = None
+    with pytest.raises(TypeError, match="activation"):
+        build_granite_encoded(original, gate, down)
 
 
 def test_full_rank_shared_fp16_factor_accuracy(routes):
@@ -147,6 +216,16 @@ def test_loaded_granite_model_identity_preserves_router_and_residual():
             logits = model(token_ids, use_cache=False).logits
             assert logits.shape == base.shape and torch.isfinite(logits).all()
             assert sum(slot.experts.nbytes for slot in slots) < sum(w.nbytes for w in weights)
+            for slot, (router, weight) in zip(slots, routers):
+                assert slot.router is router
+                assert torch.equal(router.weight, weight)
+        for mode in ("vector", "base-first"):
+            for slot, original, banks in zip(slots, original_modules, weights):
+                gate = fit_fixture_codec(mode, banks.gate_up)
+                down = fit_fixture_codec(mode, banks.down)
+                slot.experts = build_granite_encoded(original, gate, down)
+            logits = model(token_ids, use_cache=False).logits
+            assert logits.shape == base.shape and torch.isfinite(logits).all()
             for slot, (router, weight) in zip(slots, routers):
                 assert slot.router is router
                 assert torch.equal(router.weight, weight)

@@ -13,6 +13,11 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensorforge.codec import PackedInt4, SharedBasis, factorize_group, pack_int4
+from tensorforge.quantized_correction import QuantizedCorrection
+from tensorforge.vector_codebook import VectorCodebook
+
+
+ExpertCodec = SharedBasis | VectorCodebook | QuantizedCorrection
 
 
 @dataclass(frozen=True)
@@ -94,9 +99,10 @@ def granite_expert_slots(model: nn.Module) -> list[nn.Module]:
 class GraniteCompactExperts(nn.Module):
     """Granite expert-bank reference projection and weighted scatter.
 
-    Build via build_granite_compact, on the target device, after moving the
-    original model to that device. Packed objects are held outside parameters;
-    relocating the outer model afterwards is deliberately unsupported.
+    Build via build_granite_compact or build_granite_encoded, on the target
+    device, after moving the original model to that device. Packed objects
+    are held outside parameters; relocating the outer model afterwards is
+    deliberately unsupported.
     """
 
     def __init__(
@@ -105,10 +111,12 @@ class GraniteCompactExperts(nn.Module):
         act_fn,
         mode: str,
         device: torch.device | str,
-        rank: int,
-        group_size: int,
-        quant_group_size: int,
-        quantize: bool,
+        rank: int = 128,
+        group_size: int = 4,
+        quant_group_size: int = 64,
+        quantize: bool = True,
+        *,
+        encoded: tuple[ExpertCodec, ExpertCodec] | None = None,
     ):
         super().__init__()
         self.num_experts = weights.num_experts
@@ -118,8 +126,10 @@ class GraniteCompactExperts(nn.Module):
         self.mode = mode
         self.original_nbytes = weights.nbytes
         self._device = torch.device(device)
-        self.gate_up: torch.Tensor | tuple[PackedInt4, ...] | SharedBasis
-        self.down: torch.Tensor | tuple[PackedInt4, ...] | SharedBasis
+        self.gate_up: torch.Tensor | tuple[PackedInt4, ...] | ExpertCodec
+        self.down: torch.Tensor | tuple[PackedInt4, ...] | ExpertCodec
+        if encoded is not None and mode != "encoded":
+            raise ValueError("pre-fitted codecs require encoded mode")
         if mode == "identity":
             # Detached tensors can share the original's storage on the same
             # device. No parent model or dense expert parameters are retained.
@@ -135,8 +145,24 @@ class GraniteCompactExperts(nn.Module):
             self.down = factorize_group(
                 weights.down, rank, group_size, quantize, quant_group_size=quant_group_size
             ).to(device)
+        elif mode == "encoded":
+            if encoded is None:
+                raise ValueError("encoded mode requires pre-fitted gate/up and down codecs")
+            requested = torch.device(device)
+            actual = weights.gate_up.device
+            if (actual.type != requested.type
+                    or (requested.type != "cpu" and requested.index is not None and actual.index != requested.index)):
+                raise ValueError("original expert weights must match the requested codec device")
+            for codec, original_bank in zip(encoded, (weights.gate_up, weights.down), strict=True):
+                if not isinstance(codec, (SharedBasis, VectorCodebook, QuantizedCorrection)):
+                    raise TypeError("expected SharedBasis, VectorCodebook or QuantizedCorrection")
+                if codec.shape != tuple(original_bank.shape):
+                    raise ValueError("pre-fitted codec shape must match the Granite projection bank")
+                if self._storage_device(codec) != actual:
+                    raise ValueError("pre-fitted codec device must match the original expert weights")
+            self.gate_up, self.down = encoded
         else:
-            raise ValueError("mode must be identity, int4, or shared")
+            raise ValueError("mode must be identity, int4, shared, or encoded")
         # Normalize CUDA device index (cuda and cuda:0 are equivalent).
         self._device = self._storage_device(self.gate_up)
 
@@ -145,15 +171,22 @@ class GraniteCompactExperts(nn.Module):
         if isinstance(bank, torch.Tensor):
             return bank.device
         if isinstance(bank, SharedBasis):
-            basis = bank.groups[0].basis
-            return basis.device if isinstance(basis, torch.Tensor) else basis.codes.device
+            devices = {matrix.device if isinstance(matrix, torch.Tensor) else matrix.codes.device
+                       for group in bank.groups for matrix in (group.basis, *group.coefficients)}
+            if len(devices) != 1:
+                raise ValueError("all shared factors must use the same device")
+            return devices.pop()
+        if isinstance(bank, VectorCodebook):
+            return bank.codes.device
+        if isinstance(bank, QuantizedCorrection):
+            return bank.base.codes.device
         return bank[0].codes.device
 
     @property
-    def storage_objects(self) -> tuple[PackedInt4 | SharedBasis, ...]:
+    def storage_objects(self) -> tuple[PackedInt4 | ExpertCodec, ...]:
         if self.mode == "int4":
             return (*self.gate_up, *self.down)
-        if self.mode == "shared":
+        if self.mode in ("shared", "encoded"):
             return (self.gate_up, self.down)
         return ()
 
@@ -165,7 +198,7 @@ class GraniteCompactExperts(nn.Module):
         return sum(obj.nbytes for obj in self.storage_objects)
 
     def _project(self, bank, expert: int, inputs: torch.Tensor) -> torch.Tensor:
-        if isinstance(bank, SharedBasis):
+        if isinstance(bank, (SharedBasis, VectorCodebook, QuantizedCorrection)):
             return bank.apply(expert, inputs)
         if isinstance(bank, torch.Tensor):
             return F.linear(inputs, bank[expert].to(dtype=inputs.dtype))
@@ -229,3 +262,22 @@ def build_granite_compact(
     return GraniteCompactExperts(
         weights, act_fn, mode, device, rank, group_size, quant_group_size, quantize
     )
+
+
+def build_granite_encoded(
+    original: nn.Module,
+    gate_up_codec: ExpertCodec,
+    down_codec: ExpertCodec,
+    device: torch.device | str = "cpu",
+) -> GraniteCompactExperts:
+    """Attach pre-fitted expert banks without refitting, copying or router changes.
+
+    Both codec shapes and their existing storage devices must match the
+    loaded original projections. Fit and move the codecs outside this
+    helper; it stores only the supplied compact codec objects.
+    """
+    weights = extract_granite_experts(original)
+    act_fn = getattr(original, "act_fn", None)
+    if not callable(act_fn):
+        raise TypeError("Granite expert activation must be explicit and callable")
+    return GraniteCompactExperts(weights, act_fn, "encoded", device, encoded=(gate_up_codec, down_codec))
