@@ -87,7 +87,17 @@ The hybrid reduced expert payload by 15.0% at +4.94% perplexity versus INT4 (tea
 
 On a second 1,024-target validation span, the ordinary VQ4 + rank128 hybrid reached PPL 195.23 versus 190.63 for INT4, at the same 31.96 vs 37.60 MB expert payload. Diagonal activation-sensitive VQ kept exact payload and serialized sizes across all three matched pairs, but PPL increased slightly for each pair (hybrid VQ4: 196.71). [Matched-rate experiment](results/benchmark_vector_correction_activation_cpu.json).
 
+With the remaining eligible weights also packed to INT4, the complete TinyMoE payload was 53.16 MB / PPL 182.76 for full INT4, 47.52 MB / PPL 186.19 for VQ4 + rank128 (10.6% additional byte reduction, teacher top-1 77.9% versus 83.1%), and 34.37 MB / PPL 269.69 for VQ16 + rank128. The lower-rate variant missed the fidelity target. [Complete-weight experiment](results/benchmark_vector_full_weight_cpu.json).
+
+On Granite 1.3B, replacing just layer 0 preserved the other 23 layers and the router. The selected INT4 bank used 26.74 MB / PPL 33.82, and VQ4 + rank128 used 19.45 MB / PPL 36.58 on 256 validation targets. This is a partial-model transfer evaluation. [Granite selected-layer report](results/benchmark_granite_vector_layer0_cpu.json).
+
 The [pinned Nano header-based sizing model](docs/research.md#verified-official-checkpoint-layout) accounts for all 29 routed banks including MTP. With idealized INT4 nonexperts, a VQ16 + rank128 hybrid would require about 17.72 GB of weights; that low-rate variant's quality is unverified.
+
+### Native CPU lookup pilot
+
+For a real TinyMoE down-projection bank, VQ4 uses 0.67 MB versus 1.25 MB for INT4. Both native kernels used one CPU thread. Batch-1 VQ lookup took 0.152 ms per expert versus 0.290 ms for direct packed INT4 (1.92×); at batch 8 the speedup reached 2.97×. The VQ projection matched the decoded weights within 9.0e-7 absolute output error. These timings characterize the portable matrix kernels. [Native and PyTorch projection results](results/benchmark_native_int4_lookup_cpu.json) · [Build instructions](docs/native-lookup.md).
+
+In the [complete TinyMoE runtime evaluation](results/benchmark_native_model_factors_cpu.json) with unchanged FP32 nonexperts and identical fitted weights for each pair, cached decode reached 35.97 tok/s for native INT4, 52.07 for native VQ4, and 31.07 for VQ4 + native rank128 factors. The hybrid was 4.33× faster than its PyTorch row decoder (7.17 tok/s) and 1.29× faster than its native-base-only path. Each paired native path retained 100% top-1 agreement with its row-decoded reference across all 1,032 logit positions. The hybrid remains 13.6% slower than the native INT4 reference at this workload, while reducing expert bytes by 15.0%. [Earlier base-only run](results/benchmark_native_model_cpu.json).
 
 ## Experiment tools
 
