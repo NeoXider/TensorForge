@@ -59,6 +59,10 @@ The same TinyMoE checkpoint was converted with the official llama.cpp b13880 Win
 
 Both K-quants required fallback quantization for 41 of 103 tensors because of the fixture's narrow matrix dimensions. These are complete GGUF files and synthetic llama-bench workloads, with a different measurement scope from the PyTorch expert-codec tests. See [raw GGUF results](results/benchmark_gguf_cpu.json) and the [GGUF methodology](docs/gguf-baseline.md).
 
+### Full-weight comparison
+
+On 24 new texts with exactly the same INT4 nonexpert weights, the full INT4 baseline used 53.16 MB and PPL 1795.41. QR rank64 plus private ternary corrections used 25.71 MB (48.37% of the INT4 payload) and PPL 1954.12 (+8.84%); teacher top-1 agreement was 38.0% versus INT4 72.0%. QR rank128 used 27.57 MB and PPL 2732.46; private rank128 corrections were all rejected by the calibration gate. Reference decode was 3.88 tok/s for rank64 corrections versus 5.31 tok/s for full INT4 (one repeat, includes prefill). [Full-weight report](results/benchmark_full_weight_cpu.json).
+
 ## Experiment tools
 
 - [Tensor archive v1](docs/archive-format.md) supports lossless passthrough, packed INT4 and shared-basis storage with lazy tensor and linear access.
